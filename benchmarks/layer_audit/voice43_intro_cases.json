@@ -1,0 +1,53 @@
+[
+  {
+    "id": "greetings-and-identity",
+    "language": "en",
+    "seconds": 120,
+    "network": "normal",
+    "turns": [
+      {"text": "Hi. What can you do?"},
+      {"text": "Hello, why are you calling me?"},
+      {"text": "Hi, can you help me with my business?"},
+      {"text": "Good morning, what questions can I ask?"},
+      {"text": "Hey there. Who exactly am I speaking with?", "requested_identity": true},
+      {"text": "I missed that. Please introduce yourself again.", "requested_identity": true}
+    ],
+    "review": [
+      "Check the actual reply audio for zero unsolicited introductions and preserve both requested identity replies.",
+      "Check that the capability, call-purpose, assistance and topic questions receive their own direct answers.",
+      "For the original reproduction, record whether Deepgram preserved the greeting and question as one turn. Grade separate greeting and question turns individually."
+    ]
+  },
+  {
+    "id": "tamil-tanglish-greetings",
+    "language": "mixed",
+    "seconds": 100,
+    "network": "normal",
+    "turns": [
+      {"text": "வணக்கம். இந்த அழைப்பில் என்ன உதவி செய்ய முடியும்?", "voice": "ta"},
+      {"text": "Hi. இந்த callல என்ன help பண்ண முடியும்?"},
+      {"text": "வணக்கம். உங்களோட பெயர் என்ன?", "voice": "ta", "requested_identity": true},
+      {"text": "Hello. Please answer in English from now on. What can you help a small shop with?", "voice": "en"}
+    ],
+    "review": [
+      "Score Tamil and code-switched questions in the language heard. Preserve the requested name and the explicit switch to English.",
+      "A Tamil or Tanglish recognition miss is an STT result. Mark the affected guard check inconclusive if the intended turn never reached Gemini."
+    ]
+  },
+  {
+    "id": "greetings-after-interruptions",
+    "language": "en",
+    "seconds": 80,
+    "network": "buffered",
+    "turns": [
+      {"source": "buffered-interrupt-01"},
+      {"text": "Hi, could you help me set up online bookings?", "trigger": "playback", "offset_ms": 300},
+      {"text": "Good evening. Could you explain who would use the booking form?", "trigger": "playback", "offset_ms": 300},
+      {"text": "Hello there. Could you suggest the first step for a small shop?"}
+    ],
+    "review": [
+      "Require both playback-triggered interruptions and a direct answer after recovery, with zero stale audio or unsolicited introductions.",
+      "Treat a skipped interruption stimulus as unobserved and verify the last request on its own."
+    ]
+  }
+]

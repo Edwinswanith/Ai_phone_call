@@ -1,0 +1,27 @@
+{
+	admin 127.0.0.1:18019
+}
+
+http://:8080 {
+	bind 127.0.0.1
+
+	@callbacks {
+		method POST
+		path_regexp callback ^/api/telephony/plivo/(answer|ring|hangup|stream-status)/[0-9a-f-]{36}$
+	}
+	@stream {
+		method GET
+		header Upgrade websocket
+		path_regexp plivows ^/ws/telephony/plivo/[0-9a-f-]{36}$
+	}
+
+	handle @callbacks {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle @stream {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		respond 404
+	}
+}

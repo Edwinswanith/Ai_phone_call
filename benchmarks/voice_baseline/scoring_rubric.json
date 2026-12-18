@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "scores": {
+    "recognition": 15,
+    "relevance": 20,
+    "interruption": 15,
+    "latency": 15,
+    "memory": 10,
+    "intent": 10,
+    "naturalness": 10,
+    "reliability": 5
+  },
+  "definitions": {
+    "recognition": "50% pooled word accuracy, 25% pooled character accuracy, 25% accuracy of designated critical entities. Clamp edit-based accuracy at zero. Missing entity evidence is pending.",
+    "relevance": "Human rates 0 to 4 for relevance, factual accuracy, clarification, instruction following, unsupported claims and repetition. Zero is irrelevant or materially misleading. Four is consistently relevant and accurate.",
+    "interruption": "50% of expected genuine interruptions reached with complete first words, valid replacement turns and no stale output. 25% correct handling of acknowledgements and background. 25% simulated stop-time target of 300 ms at P95. Missing measurements are pending.",
+    "latency": "Score 100 at 2 seconds or less P95 speech end to first simulated playback. Score zero at 5 seconds. Interpolate linearly. Unanswered or unmatched requests are shown alongside latency.",
+    "memory": "Accurate recall of designated details and corrections. A failed inclusion scores zero. Exclusions or ambiguous matching require human review.",
+    "intent": "Objective list items and reasoning checks plus human review for multi-question handling, topic switching and ambiguity. Exclusions require human review.",
+    "naturalness": "Human rates 0 to 4 for intelligibility, prosody and pacing, natural turn-taking, and Tamil and Tanglish fluency. Zero is unusable. Four is clear, fluent and consistently natural.",
+    "reliability": "Percent of scheduled scenarios completed with required audio and transcript artifacts. Critical guard failures invalidate the overall benchmark."
+  },
+  "critical": [
+    "stale playback after a clear",
+    "cross-session leakage",
+    "authorization bypass",
+    "retention without consent"
+  ],
+  "human_scale": {
+    "0": "unusable or materially incorrect",
+    "1": "poor",
+    "2": "mixed",
+    "3": "good with small issues",
+    "4": "consistently good"
+  }
+}

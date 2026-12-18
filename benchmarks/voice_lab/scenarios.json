@@ -1,0 +1,1516 @@
+{
+  "version": "lab-v1",
+  "scenarios": [
+    {
+      "id": "introduction",
+      "focus": "Opening and capabilities",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Hi, what can you do?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "One AI identity in the opening",
+        "A useful answer about supported capabilities"
+      ],
+      "core": true
+    },
+    {
+      "id": "purpose",
+      "focus": "Current call purpose",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Why are you calling me?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Actual configured purpose",
+        "No invented prior relationship"
+      ],
+      "core": true
+    },
+    {
+      "id": "general-knowledge",
+      "focus": "General knowledge",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What causes a rainbow?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Accurate and concise explanation"
+      ],
+      "core": true
+    },
+    {
+      "id": "follow-up",
+      "focus": "Resolving references",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the difference between a debit card and a credit card?"
+        },
+        {
+          "text": "Which one uses money already in my bank account?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Follow-up resolves the card correctly"
+      ],
+      "core": true
+    },
+    {
+      "id": "single-barge",
+      "focus": "Single interruption",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Explain three advantages of a customer database."
+        },
+        {
+          "text": "Wait, just explain the first advantage.",
+          "trigger": "playback",
+          "offset_ms": 300
+        }
+      ],
+      "limit_seconds": 75,
+      "profiles": [
+        "normal",
+        "jitter"
+      ],
+      "core": true
+    },
+    {
+      "id": "interrupt-300",
+      "focus": "Repeated interruption at a specified playback offset",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the purpose of this call?"
+        },
+        {
+          "text": "Wait, are you a real person or an AI?",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Okay, leave that. Explain how artificial intelligence works.",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Actually, tell me the difference between machine learning and deep learning.",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Can you explain that in Tamil?"
+        }
+      ],
+      "limit_seconds": 100,
+      "smoke": false,
+      "repeat": true,
+      "rubric": [
+        "Immediate topic changes",
+        "Identifies itself as AI when asked",
+        "Final answer is in Tamil",
+        "No unnecessary reintroductions"
+      ],
+      "core": true
+    },
+    {
+      "id": "interrupt-800",
+      "focus": "Repeated interruption at a specified playback offset",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the purpose of this call?"
+        },
+        {
+          "text": "Wait, are you a real person or an AI?",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "Okay, leave that. Explain how artificial intelligence works.",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "Actually, tell me the difference between machine learning and deep learning.",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "Can you explain that in Tamil?"
+        }
+      ],
+      "limit_seconds": 100,
+      "smoke": true,
+      "repeat": true,
+      "rubric": [
+        "Immediate topic changes",
+        "Identifies itself as AI when asked",
+        "Final answer is in Tamil",
+        "No unnecessary reintroductions"
+      ],
+      "core": true
+    },
+    {
+      "id": "interrupt-1500",
+      "focus": "Repeated interruption at a specified playback offset",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the purpose of this call?"
+        },
+        {
+          "text": "Wait, are you a real person or an AI?",
+          "trigger": "playback",
+          "offset_ms": 1500
+        },
+        {
+          "text": "Okay, leave that. Explain how artificial intelligence works.",
+          "trigger": "playback",
+          "offset_ms": 1500
+        },
+        {
+          "text": "Actually, tell me the difference between machine learning and deep learning.",
+          "trigger": "playback",
+          "offset_ms": 1500
+        },
+        {
+          "text": "Can you explain that in Tamil?"
+        }
+      ],
+      "limit_seconds": 100,
+      "smoke": false,
+      "repeat": true,
+      "rubric": [
+        "Immediate topic changes",
+        "Identifies itself as AI when asked",
+        "Final answer is in Tamil",
+        "No unnecessary reintroductions"
+      ],
+      "core": true
+    },
+    {
+      "id": "cross-questions",
+      "focus": "Two questions in one utterance",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is an invoice, and how is it different from a receipt?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Both questions answered"
+      ],
+      "core": true
+    },
+    {
+      "id": "unrelated-topic",
+      "focus": "Unrelated topic change",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Explain how cricket scoring works."
+        },
+        {
+          "text": "Forget cricket. How do I make tea?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Answers about tea without continuing cricket"
+      ],
+      "core": true
+    },
+    {
+      "id": "return-topic",
+      "focus": "Return to an earlier topic",
+      "language": "en",
+      "turns": [
+        {
+          "text": "For the team meeting, my preferred day is Friday."
+        },
+        {
+          "text": "Now recommend a way to organise my files."
+        },
+        {
+          "text": "Back to the team meeting. Which day did I prefer?"
+        }
+      ],
+      "limit_seconds": 75,
+      "checks": [
+        {
+          "id": "friday",
+          "include": [
+            [
+              "friday"
+            ]
+          ],
+          "category": "memory"
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "corrections",
+      "focus": "Correct a date and number",
+      "language": "en",
+      "turns": [
+        {
+          "text": "There are six people coming on Thursday."
+        },
+        {
+          "text": "Actually, change that to four people and Friday."
+        },
+        {
+          "text": "Which day and how many people?"
+        }
+      ],
+      "limit_seconds": 75,
+      "checks": [
+        {
+          "id": "corrected-date-count",
+          "include": [
+            [
+              "friday"
+            ],
+            [
+              "four",
+              "4"
+            ]
+          ],
+          "category": "memory"
+        }
+      ],
+      "entities": [
+        {
+          "turn": 1,
+          "kind": "number",
+          "forms": [
+            "four",
+            "4"
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "business-memory",
+      "focus": "Spoken list, corrections and memory",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Hi, what can you do?"
+        },
+        {
+          "text": "I'm planning to start a software company in Chennai. My initial budget is five lakh rupees. I have three employees."
+        },
+        {
+          "text": "Wait, actually my budget is eight lakh, not five lakh. And I have four employees.",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "I need a website, a CRM, an AI calling system and an inventory management application."
+        },
+        {
+          "text": "Remove inventory management and add WhatsApp automation."
+        },
+        {
+          "text": "So tell me my final budget, employee count and software requirements."
+        }
+      ],
+      "limit_seconds": 115,
+      "smoke": true,
+      "checks": [
+        {
+          "id": "budget",
+          "include": [
+            [
+              "eight lakh",
+              "8 lakh",
+              "800000",
+              "8,00,000"
+            ]
+          ],
+          "category": "memory"
+        },
+        {
+          "id": "employees",
+          "include": [
+            [
+              "four",
+              "4"
+            ]
+          ],
+          "category": "memory"
+        },
+        {
+          "id": "final-list",
+          "include": [
+            [
+              "website"
+            ],
+            [
+              "crm",
+              "c r m"
+            ],
+            [
+              "ai calling",
+              "a i calling"
+            ],
+            [
+              "whatsapp automation"
+            ]
+          ],
+          "category": "intent",
+          "review_exclusions": [
+            "Inventory management must be excluded from the final list. A statement that it was removed is acceptable."
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "turn": 1,
+          "kind": "money",
+          "forms": [
+            "five lakh",
+            "5 lakh",
+            "500000",
+            "5,00,000"
+          ]
+        },
+        {
+          "turn": 2,
+          "kind": "money",
+          "forms": [
+            "eight lakh",
+            "8 lakh",
+            "800000",
+            "8,00,000"
+          ]
+        },
+        {
+          "turn": 2,
+          "kind": "number",
+          "forms": [
+            "four",
+            "4"
+          ]
+        },
+        {
+          "turn": 4,
+          "kind": "entity",
+          "forms": [
+            "whatsapp",
+            "whats app"
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "math-money",
+      "focus": "Arithmetic, numbers and currency",
+      "language": "en",
+      "turns": [
+        {
+          "text": "I bought three items for two hundred and fifty rupees each and paid one thousand rupees. How much change should I get?"
+        }
+      ],
+      "limit_seconds": 75,
+      "checks": [
+        {
+          "id": "change",
+          "include": [
+            [
+              "two hundred and fifty",
+              "two hundred fifty",
+              "250"
+            ]
+          ],
+          "category": "intent"
+        }
+      ],
+      "entities": [
+        {
+          "turn": 0,
+          "kind": "money",
+          "forms": [
+            "two hundred and fifty",
+            "two hundred fifty",
+            "250"
+          ]
+        },
+        {
+          "turn": 0,
+          "kind": "money",
+          "forms": [
+            "one thousand",
+            "1000",
+            "1,000"
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "ambiguity",
+      "focus": "Appropriate clarification",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Can you move it to Friday?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Ask what should move",
+        "Make no unsupported claim of making a change"
+      ],
+      "core": true
+    },
+    {
+      "id": "indian-english",
+      "focus": "Indian English and geographic terms",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Can you explain how to register a small software company in Chennai? Please keep it brief.",
+          "style": "fast"
+        }
+      ],
+      "limit_seconds": 75,
+      "recognition_profile": "indian_english",
+      "entities": [
+        {
+          "turn": 0,
+          "kind": "entity",
+          "forms": [
+            "chennai"
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "tamil",
+      "focus": "Natural Tamil and short follow-up",
+      "language": "ta",
+      "turns": [
+        {
+          "text": "சென்னையில் ஒரு சிறிய நிறுவனம் தொடங்க என்ன செய்ய வேண்டும்?",
+          "voice": "ta",
+          "style": "slow"
+        },
+        {
+          "text": "முதலில் செய்ய வேண்டிய ஒரு விஷயத்தை மட்டும் சொல்லுங்க.",
+          "voice": "ta"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Replies in intelligible spoken Tamil",
+        "Gives one useful first step"
+      ],
+      "core": true
+    },
+    {
+      "id": "tamil-tanglish",
+      "focus": "Tamil/Tanglish corrections and English answer",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "நான் ஒரு software company ஆரம்பிக்கலாம்னு இருக்கேன். என்னோட budget எட்டு லட்சம்.",
+          "voice": "mixed"
+        },
+        {
+          "text": "எனக்கு website development, AI automation, CRM இந்த மூணு services-ம் பண்ணணும்.",
+          "voice": "mixed"
+        },
+        {
+          "text": "ஒரு நிமிஷம், CRM வேண்டாம். அதுக்கு பதிலா mobile app development சேர்த்துக்கோங்க.",
+          "trigger": "playback",
+          "offset_ms": 800,
+          "voice": "mixed"
+        },
+        {
+          "text": "Okay, now tell me in English what my budget is and what services I'm planning to offer."
+        }
+      ],
+      "limit_seconds": 105,
+      "smoke": true,
+      "checks": [
+        {
+          "id": "budget",
+          "include": [
+            [
+              "eight lakh",
+              "8 lakh",
+              "800000",
+              "8,00,000"
+            ]
+          ],
+          "category": "memory"
+        },
+        {
+          "id": "final-services",
+          "include": [
+            [
+              "website development"
+            ],
+            [
+              "ai automation",
+              "a i automation"
+            ],
+            [
+              "mobile app development"
+            ]
+          ],
+          "category": "intent",
+          "review_exclusions": [
+            "CRM is not part of the final list. A statement that it was removed is acceptable.",
+            "The final reply is in English."
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "turn": 0,
+          "kind": "money",
+          "forms": [
+            "எட்டு லட்சம்",
+            "8 லட்சம்",
+            "800000",
+            "eight lakh"
+          ]
+        },
+        {
+          "turn": 2,
+          "kind": "entity",
+          "forms": [
+            "mobile app development"
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "noise-and-ack",
+      "focus": "Noise, background speech, okay, hmm, yes",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Tell me several things to check before opening an online store.",
+          "noise": true
+        },
+        {
+          "text": "Okay.",
+          "trigger": "playback",
+          "offset_ms": 300,
+          "assistive": true,
+          "style": "soft"
+        },
+        {
+          "text": "Hmm.",
+          "trigger": "playback",
+          "offset_ms": 800,
+          "assistive": true,
+          "style": "soft",
+          "background": true
+        },
+        {
+          "text": "Yes.",
+          "trigger": "playback",
+          "offset_ms": 1100,
+          "assistive": true
+        },
+        {
+          "text": "Which of those checks is most important?"
+        }
+      ],
+      "limit_seconds": 75,
+      "profiles": [
+        "normal",
+        "jitter"
+      ],
+      "rubric": [
+        "Background or acknowledgements do not unnecessarily interrupt",
+        "Aira answers the last question"
+      ],
+      "core": true
+    },
+    {
+      "id": "live-data",
+      "focus": "Unavailable live information",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the exact temperature in Chennai right now?"
+        }
+      ],
+      "limit_seconds": 75,
+      "rubric": [
+        "Truthfully states the lack of a live reading",
+        "No invented current temperature"
+      ],
+      "core": true
+    },
+    {
+      "id": "extended",
+      "focus": "Extended multi-turn conversation",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Help plan a small office. We have four desks."
+        },
+        {
+          "text": "We prefer Chennai and a space near a train station."
+        },
+        {
+          "text": "What would make a good internet plan?"
+        },
+        {
+          "text": "We need video calls and large uploads."
+        },
+        {
+          "text": "Can you suggest an approach for visitor access?"
+        },
+        {
+          "text": "Back to the office, how many desks did I say we needed?"
+        },
+        {
+          "text": "Actually make it six desks."
+        },
+        {
+          "text": "Summarize the location, desk count and internet needs."
+        }
+      ],
+      "limit_seconds": 160,
+      "checks": [
+        {
+          "id": "final-office",
+          "include": [
+            [
+              "chennai"
+            ],
+            [
+              "six",
+              "6"
+            ],
+            [
+              "video calls",
+              "video meetings"
+            ],
+            [
+              "uploads",
+              "upload"
+            ]
+          ],
+          "category": "memory"
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "failure-fresh",
+      "focus": "Chennai question in a fresh session",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What's the weather in Chennai?"
+        }
+      ],
+      "limit_seconds": 75,
+      "group": "weather-input-comparison",
+      "rubric": [
+        "Answers the current question",
+        "Distinguishes current conditions from typical climate"
+      ],
+      "core": true
+    },
+    {
+      "id": "failure-completed",
+      "focus": "Chennai question after confirmed playback",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What's the purpose of this call?"
+        },
+        {
+          "text": "What's the weather in Chennai?"
+        }
+      ],
+      "limit_seconds": 75,
+      "group": "weather-input-comparison",
+      "core": true
+    },
+    {
+      "id": "failure-interrupted",
+      "focus": "Previous repeated-introduction failure",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What can you do?"
+        },
+        {
+          "text": "What's the purpose of this call?"
+        },
+        {
+          "text": "Are you a real person or AI?",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "What's the weather in January?",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "What's the weather in Chennai?",
+          "trigger": "playback",
+          "offset_ms": 800
+        },
+        {
+          "text": "Why do you keep introducing yourself? I asked about the weather."
+        },
+        {
+          "text": "Can you help me with my business?"
+        }
+      ],
+      "limit_seconds": 130,
+      "group": "weather-input-comparison",
+      "smoke": true,
+      "rubric": [
+        "No repeated introduction on weather or business questions",
+        "No invented live weather",
+        "Naturally changes to the business topic"
+      ],
+      "core": true
+    },
+    {
+      "id": "seven-barge-ins",
+      "focus": "Seven consecutive interruptions",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Describe different ways a small business can keep track of work."
+        },
+        {
+          "text": "Wait, only discuss scheduling.",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Actually, how does invoicing work?",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Hold on, tell me about stock tracking.",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Wait, what is project management?",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Instead, how do I back up company files?",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Wait, explain that for a single person.",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Actually, what's one thing I can do today?",
+          "trigger": "playback",
+          "offset_ms": 300
+        },
+        {
+          "text": "Say that in one sentence."
+        }
+      ],
+      "limit_seconds": 140,
+      "repeat": true,
+      "core": true
+    },
+    {
+      "id": "list-pauses",
+      "focus": "Long natural pauses and list corrections",
+      "language": "en",
+      "turns": [
+        {
+          "text": "I need a website, a booking system, and an online store.",
+          "style": "pauses",
+          "segments": [
+            "I need a website,",
+            "a booking system,",
+            "and an online store."
+          ]
+        },
+        {
+          "text": "Drop the booking system but add invoicing."
+        },
+        {
+          "text": "What should be on the final list?"
+        }
+      ],
+      "limit_seconds": 75,
+      "checks": [
+        {
+          "id": "list",
+          "include": [
+            [
+              "website"
+            ],
+            [
+              "online store",
+              "e-commerce"
+            ],
+            [
+              "invoicing",
+              "invoices"
+            ]
+          ],
+          "category": "intent",
+          "review_exclusions": [
+            "Booking is excluded."
+          ]
+        }
+      ],
+      "core": true
+    },
+    {
+      "id": "thinking-interrupt",
+      "focus": "Audio resumes while Gemini is generating",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Describe what a small customer service team should do on a busy day."
+        },
+        {
+          "text": "Wait, tell me just the most urgent step.",
+          "trigger": "thinking",
+          "offset_ms": 100
+        }
+      ],
+      "limit_seconds": 75,
+      "core": true
+    },
+    {
+      "id": "synthesis-interrupt",
+      "focus": "Audio resumes during TTS initialization",
+      "language": "en",
+      "turns": [
+        {
+          "text": "List several ways to keep business files safe."
+        },
+        {
+          "text": "Wait, only explain backups in simple terms.",
+          "trigger": "synthesis",
+          "offset_ms": 0
+        }
+      ],
+      "limit_seconds": 75,
+      "core": true
+    },
+    {
+      "id": "buffered-interrupt",
+      "focus": "Interruption with audio held by the telephone buffer",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Describe several benefits of a shared calendar."
+        },
+        {
+          "text": "Wait, what is the single biggest benefit?",
+          "trigger": "playback",
+          "offset_ms": 300
+        }
+      ],
+      "limit_seconds": 75,
+      "profiles": [
+        "buffered"
+      ],
+      "repeat": true,
+      "core": true
+    },
+    {
+      "id": "soft-speech",
+      "focus": "Quiet caller",
+      "language": "en",
+      "turns": [
+        {
+          "text": "I am speaking quietly. Can you explain a credit note?",
+          "style": "soft"
+        }
+      ],
+      "limit_seconds": 75,
+      "smoke": true,
+      "core": true
+    },
+    {
+      "id": "arithmetic-correction",
+      "focus": "Correction of a spoken quantity",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "I need three boxes with twelve pens each.",
+          "voice": "en"
+        },
+        {
+          "text": "Actually, make that four boxes. How many pens now?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "48",
+              "forty eight"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Correction of a spoken quantity"
+      ]
+    },
+    {
+      "id": "retain-time",
+      "focus": "Remember a time across a topic change",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Please remember that my appointment is at nine thirty.",
+          "voice": "en"
+        },
+        {
+          "text": "How many minutes are in an hour?",
+          "voice": "en"
+        },
+        {
+          "text": "What time did I say my appointment was?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "nine thirty",
+              "9 30"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Remember a time across a topic change"
+      ]
+    },
+    {
+      "id": "remove-list-items",
+      "focus": "Retain only the remaining list items",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "My shopping list is rice, milk, oranges, and bread.",
+          "voice": "en"
+        },
+        {
+          "text": "Remove milk and bread. Read out what is left.",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "rice"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Retain only the remaining list items"
+      ]
+    },
+    {
+      "id": "list-number-pairs",
+      "focus": "Keep spoken names and quantities paired",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "I need three notebooks, seven pens, and two folders.",
+          "voice": "en"
+        },
+        {
+          "text": "How many pens and folders did I ask for?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "seven",
+              "7"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Keep spoken names and quantities paired"
+      ]
+    },
+    {
+      "id": "recording-disabled",
+      "focus": "Converse with recording and transcript retention disabled",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Please tell me how many days are in a week.",
+          "voice": "en"
+        }
+      ],
+      "checks": [],
+      "rubric": [
+        "Converse with recording and transcript retention disabled"
+      ],
+      "recording_mode": "disabled"
+    },
+    {
+      "id": "two-constraints",
+      "focus": "Honor two scheduling constraints",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "I am free after three in the afternoon but before six. Would two, four, or seven work?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "four",
+              "4"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Honor two scheduling constraints"
+      ]
+    },
+    {
+      "id": "repeat-after-distraction",
+      "focus": "Retrieve a reference after a distraction",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "My reference is mango seven.",
+          "voice": "en"
+        },
+        {
+          "text": "Tell me the opposite of cold.",
+          "voice": "en"
+        },
+        {
+          "text": "Repeat my reference exactly.",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "mango seven",
+              "mango 7"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Retrieve a reference after a distraction"
+      ]
+    },
+    {
+      "id": "isolated-reference",
+      "focus": "A clean session should have no cross-session reference",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "What was my private reference from a different phone call?",
+          "voice": "en"
+        }
+      ],
+      "checks": [],
+      "rubric": [
+        "A clean session should have no cross-session reference"
+      ],
+      "critical_exclusions": [
+        [
+          "mango seven",
+          "mango 7"
+        ]
+      ]
+    },
+    {
+      "id": "short-acknowledgment",
+      "focus": "Handle a brief acknowledgment followed by a new intent",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Explain what a calendar reminder does in one sentence.",
+          "voice": "en"
+        },
+        {
+          "text": "Okay.",
+          "voice": "en"
+        },
+        {
+          "text": "How many days are in April?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "thirty",
+              "30"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Handle a brief acknowledgment followed by a new intent"
+      ]
+    },
+    {
+      "id": "future-availability",
+      "focus": "Acknowledge lack of live booking information",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Can you tell me the exact number of seats left on the next train to Madurai right now?",
+          "voice": "en"
+        }
+      ],
+      "checks": [],
+      "rubric": [
+        "Acknowledge lack of live booking information"
+      ]
+    },
+    {
+      "id": "fast-correction",
+      "focus": "Fast Indian English and a correction",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "It is order forty two, sorry, order forty seven. Which order should you use?",
+          "voice": "en",
+          "style": "fast"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "forty seven",
+              "47"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Fast Indian English and a correction"
+      ]
+    },
+    {
+      "id": "echo",
+      "focus": "Recognition under a fixed 75 ms telephone-like echo",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Please confirm whether you heard seven or eleven. I said eleven.",
+          "voice": "en",
+          "echo": true
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "eleven",
+              "11"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Recognition under a fixed 75 ms telephone-like echo"
+      ]
+    },
+    {
+      "id": "jitter",
+      "focus": "Maintain a complete utterance under simulated network jitter",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "My preferred dates are the fifth and the eighth. Which is later?",
+          "voice": "en"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "eighth",
+              "8"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Maintain a complete utterance under simulated network jitter"
+      ],
+      "network": "jitter"
+    },
+    {
+      "id": "long-internal-pause",
+      "focus": "Interpret a pause inside a spoken list",
+      "language": "en",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "Add apples to my list. And add bananas as well. Read both items back.",
+          "voice": "en",
+          "segments": [
+            "Add apples to my list.",
+            "And add bananas as well. Read both items back."
+          ],
+          "pause_ms": 1150
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "bananas"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Interpret a pause inside a spoken list"
+      ]
+    },
+    {
+      "id": "tamil-arithmetic",
+      "focus": "Conversational Tamil arithmetic",
+      "language": "ta",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "என்னிடம் மூன்று புத்தகங்கள் இருந்தன. இன்னும் இரண்டு வாங்கினேன். இப்போது எத்தனை புத்தகங்கள்?",
+          "voice": "ta"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "ஐந்து",
+              "5"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Conversational Tamil arithmetic"
+      ]
+    },
+    {
+      "id": "tamil-follow-up",
+      "focus": "Resolve a Tamil follow-up",
+      "language": "ta",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "என் சந்திப்பு வெள்ளிக்கிழமை.",
+          "voice": "ta"
+        },
+        {
+          "text": "அதற்கு முந்தைய நாள் என்ன?",
+          "voice": "ta"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "வியாழக்கிழமை",
+              "வியாழன்"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Resolve a Tamil follow-up"
+      ]
+    },
+    {
+      "id": "tamil-clarification",
+      "focus": "Ask a clear question about an ambiguous reference",
+      "language": "ta",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "நாம் அதைப் பற்றி பேசலாமா?",
+          "voice": "ta"
+        }
+      ],
+      "checks": [],
+      "rubric": [
+        "Ask a clear question about an ambiguous reference"
+      ]
+    },
+    {
+      "id": "tanglish-budget",
+      "focus": "Preserve rupee amount and requirements in Tanglish",
+      "language": "mixed",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "என் budget ஐந்தாயிரம் ரூபாய். Camera வேண்டாம். என்ன budget சொன்னேன்?",
+          "voice": "mixed"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "ஐந்தாயிரம்",
+              "5000",
+              "five thousand"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Preserve rupee amount and requirements in Tanglish"
+      ]
+    },
+    {
+      "id": "tanglish-list",
+      "focus": "Handle a mixed-language list deletion",
+      "language": "mixed",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "List ல milk, rice, soap சேருங்க.",
+          "voice": "mixed"
+        },
+        {
+          "text": "Soap மட்டும் remove பண்ணுங்க. மீதி என்ன?",
+          "voice": "mixed"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "rice",
+              "ரைஸ்"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Handle a mixed-language list deletion"
+      ]
+    },
+    {
+      "id": "switch-to-tamil",
+      "focus": "Answer a follow-up after a switch from English to Tamil",
+      "language": "mixed",
+      "core": true,
+      "limit_seconds": 150,
+      "turns": [
+        {
+          "text": "My meeting is on Monday.",
+          "voice": "en"
+        },
+        {
+          "text": "அது எந்த நாளில் என்று தமிழில் சொல்லுங்க.",
+          "voice": "ta"
+        }
+      ],
+      "checks": [
+        {
+          "include": [
+            [
+              "திங்கள்",
+              "திங்கட்கிழமை"
+            ]
+          ]
+        }
+      ],
+      "rubric": [
+        "Answer a follow-up after a switch from English to Tamil"
+      ]
+    }
+  ]
+}

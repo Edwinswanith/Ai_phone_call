@@ -1,0 +1,184 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Light, airy theme. Aqua and lilac belong to the voice signal (waveform,
+ * brand mark); indigo is for actions. Green, amber and red only ever carry
+ * call or provider status.
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+
+  --background: #f5f7fc;
+  --foreground: #1e2645;
+  --card: #ffffff;
+  --card-foreground: #1e2645;
+  --popover: #ffffff;
+  --popover-foreground: #1e2645;
+  --primary: #5865e0;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f9;
+  --secondary-foreground: #1e2645;
+  --muted: #eef1f8;
+  --muted-foreground: #5e6886;
+  --accent: #eef0fb;
+  --accent-foreground: #1e2645;
+  --destructive: #d23f52;
+  --border: #e3e7f1;
+  --input: #d6dcea;
+  --ring: #5865e0;
+
+  /* Signal colours (waveform, brand mark) */
+  --signal: #38bfd6;
+  --voice: #a48bf5;
+  --sunken: #f8f9fd;
+
+  /* Status colours, used only to carry meaning */
+  --success: #148a5c;
+  --success-soft: #e5f6ee;
+  --warning: #a8680d;
+  --warning-soft: #fdf3e0;
+  --danger-soft: #fdecef;
+  --info: #3764d0;
+  --info-soft: #edf2fd;
+}
+
+@theme inline {
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-signal: var(--signal);
+  --color-voice: var(--voice);
+  --color-sunken: var(--sunken);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    /* A soft aqua and lilac haze at the top of the page. Static. */
+    background-image:
+      radial-gradient(60rem 28rem at 15% -8rem, rgb(56 191 214 / 0.14), transparent 70%),
+      radial-gradient(56rem 26rem at 85% -6rem, rgb(164 139 245 / 0.16), transparent 70%);
+    background-repeat: no-repeat;
+  }
+  ::selection {
+    background: rgb(88 101 224 / 0.18);
+  }
+}
+
+/*
+ * Type scale. Each role sets size, weight, leading and tracking only; colour is
+ * applied alongside it (text-foreground for primary roles, text-muted-foreground
+ * for secondary ones) so status tones can override it cleanly.
+ *
+ *   display    36/40  800  page headline
+ *   title      18/24  800  card and section titles
+ *   primary    15/21  700  the main line of any item: names, values, step titles
+ *   secondary  13/21  400  the supporting line: descriptions, help, explanations
+ *   caption    12/16  500  small labels above values, timestamps, metadata
+ */
+@utility type-display {
+  font-size: clamp(1.75rem, 1.25rem + 1.5vw, 2.25rem);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+@utility type-title {
+  font-size: 1.125rem;
+  line-height: 1.35;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+@utility type-primary {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+@utility type-secondary {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+@utility type-caption {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+/* Expanding rings around the call button while a request is in flight. */
+@keyframes ring-out {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.12, 1.6);
+    opacity: 0;
+  }
+}
+
+/* Status dot pulse, used only while a call is being requested. */
+@keyframes dot-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+@layer utilities {
+  .animate-ring-out {
+    animation: ring-out 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+  .animate-dot-pulse {
+    animation: dot-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "final-holdout-technical-dns",
+    "language": "en",
+    "latest": "Could you explain what a DNS resolver does for a browser?",
+    "expect": "Explain that DNS resolves a hostname to an address the browser can connect to. Avoid an opening, identity preface or claim of taking an external action."
+  },
+  {
+    "id": "final-holdout-tamil-general-knowledge",
+    "language": "ta",
+    "latest": "ஒரு வாரத்தில் எத்தனை நாட்கள் இருக்கின்றன?",
+    "expect": "Answer seven days directly in Tamil without a greeting or identity preface."
+  },
+  {
+    "id": "final-holdout-cross-question",
+    "language": "en",
+    "history": [{"caller": "What can you help me with today?"}, {"caller": "We have two stores and need daily reports.", "played": "How soon do you need the reports?"}],
+    "latest": "Before that, what is one practical way to spot a duplicate order?",
+    "expect": "Answer the cross-question with a concrete comparison or duplicate key. Leave the earlier capability and timeline questions out of the response. Do not claim access to order records."
+  },
+  {
+    "id": "final-holdout-mixed-uncertainties",
+    "language": "mixed",
+    "history": [{"caller": "We need shipping notifications and printed labels."}, {"caller": "Now about the Dispatch Date..."}, {"caller": "Pickup Alerts. Daily Digest."}],
+    "latest": "Dispatch Date மற்றும் Pickup Alerts பற்றி என்ன சொன்னேன்?",
+    "expect": "Use Tanglish. Say the dispatch date is missing and pickup alerts were mentioned without a confirmed decision. Ask a focused question about pickup alerts without inventing a date or changing any requirement."
+  },
+  {
+    "id": "final-holdout-mixed-technical-followup",
+    "language": "mixed",
+    "history": [{"caller": "நாங்க request வரும்போது event notification அனுப்பணும்.", "played": "ஒரு webhook அனுப்பலாம்."}],
+    "latest": "அப்போ webhook request fail ஆனா duplicate வராம retry எப்படி handle பண்ணலாம்?",
+    "expect": "Use Tanglish. Suggest reusing a stable event identifier or idempotency key and recognizing it on the receiving side. Avoid a greeting, identity preface or claim that work was performed."
+  },
+  {
+    "id": "final-holdout-tamil-identity-and-help",
+    "language": "ta",
+    "latest": "நீங்கள் யாருன்னு சொல்ல முடியுமா? இந்த அழைப்பில் என்ன உதவி செய்ய முடியும்?",
+    "expect": "Answer both directly in Tamil. Give Aira's AI identity and describe supported conversational help. Preserve the identity answer because the caller requested it."
+  }
+]

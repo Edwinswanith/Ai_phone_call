@@ -1,0 +1,37 @@
+{
+  "checked_on": "2026-12-11",
+  "source": "Local credential presence and read-only provider metadata. No new inference.",
+  "providers": {
+    "Gemini Developer API": {
+      "credential_present": true,
+      "model_get_http_200": ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.8-live", "gemini-3.1-flash-live-preview"],
+      "bidirectional": ["gemini-3.8-live", "gemini-3.1-flash-live-preview"],
+      "price_usd_per_million_native": {"text_input": 0.75, "audio_input": 3, "text_output": 4.5, "audio_output": 12},
+      "formats": "Flash SSE text; Live PCM s16le mono at 16 kHz in and 24 kHz out",
+      "languages": "English and Tamil documented for Live. Tanglish accuracy unmeasured.",
+      "quota": "Exact project limits and credit balance unverified",
+      "routing": "Developer API does not establish India-only processing. The Cloud model lists a Mumbai endpoint with US/EU ML processing.",
+      "integration": "Existing modular adapter and experimental native adapter",
+      "official": ["https://aistudio.google.com/docs/models/gemini-3.8-live", "https://ai.google.dev/gemini-api/docs/pricing", "https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-live", "https://docs.cloud.google.com/gemini/platform/models/live-api/configure-language-voice"]
+    },
+    "Deepgram": {
+      "credential_present": true,
+      "catalog": ["nova-3", "flux-general-multi", "flux-meena-en", "flux-kavya-ta"],
+      "project_listing": "Global projects 200, project models 401, India management projects 404. Phase 3D proves working Nova-3 and configured Flux TTS voices on India inference.",
+      "languages": "English and Tamil. Mixed-language accuracy remains an evaluation target.",
+      "formats": "Nova-3 raw linear16 from G.711 at 8 kHz; Flux v2 raw 8 kHz linear16",
+      "quota": "Account concurrency and current balance unverified",
+      "routing": "Configured production STT and TTS endpoints use Deepgram India",
+      "integration": "Existing. Flux STT is a new, separate candidate.",
+      "official": ["https://developers.deepgram.com/docs/models-languages-overview", "https://developers.deepgram.com/docs/flux-tts/voices", "https://deepgram.com/pricing"]
+    },
+    "Google Cloud Speech": {"credential_present": true, "metadata": "Existing ADC refreshed successfully. Speech-to-Text V2 list recognizers returned 403 BILLING_DISABLED in global, asia-south1 and asia-southeast1.", "languages": "Tamil (India) is documented with Chirp 2 in Singapore. Tamil TTS is documented separately.", "integration": "Blocked by existing project billing status. Would need an accessible project and separate STT adapter.", "official": ["https://docs.cloud.google.com/speech-to-text/docs/speech-to-text-supported-languages", "https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types", "https://cloud.google.com/speech-to-text/pricing", "https://cloud.google.com/text-to-speech/pricing"]},
+    "Sarvam AI": {"credential_present": false, "catalog": ["saaras:v4", "bulbul:v4-flash"], "languages": "Indian English and Tamil are listed. Saaras has a codemix output mode. Tanglish speech quality is untested.", "formats": "STT WebSocket and TTS WebSocket/HTTP stream. Bulbul documents 8, 16, 22.05 and 24 kHz for streaming.", "integration": "Separate streaming adapters and account; plan limits and processing guarantees unverified.", "official": ["https://docs.sarvam.ai/api/getting-started/models", "https://docs.sarvam.ai/api-reference/speech-to-text/transcribe/ws", "https://docs.sarvam.ai/api/api-guides-tutorials/models/bulbul", "https://docs.sarvam.ai/api/getting-started/pricing"]},
+    "OpenAI": {"credential_present": false, "integration": "Separate text or native Realtime adapter and account", "official": ["https://platform.openai.com/docs/guides/realtime", "https://openai.com/api/pricing/"]},
+    "Anthropic": {"credential_present": false, "integration": "Separate text adapter and account", "official": ["https://docs.anthropic.com/en/docs/about-claude/models", "https://www.anthropic.com/pricing"]},
+    "ElevenLabs": {"credential_present": true, "integration": "Legacy key present. Previous authorization failure and user decision to remove it from production. No new access check.", "official": ["https://elevenlabs.io/docs/overview/models", "https://elevenlabs.io/pricing"]},
+    "Cartesia": {"credential_present": false, "integration": "Separate streaming TTS adapter and account", "official": ["https://docs.cartesia.ai/", "https://cartesia.ai/pricing"]},
+    "AWS Nova Sonic": {"credential_present": false, "languages": "Nova 2 Sonic documents Indian English and Hindi. Tamil is absent from the supported list.", "integration": "Requires Bedrock credentials, supported region, model access and bidirectional transport", "official": ["https://docs.aws.amazon.com/nova/latest/nova2-userguide/sonic-language-support.html", "https://aws.amazon.com/bedrock/pricing/"]},
+    "Local Whisper and Qwen": {"credential_present": null, "integration": "Requires installed weights, compatible runtime and a local latency check. No local weights or hosted account verified.", "official": ["https://github.com/openai/whisper", "https://github.com/QwenLM/Qwen3"]}
+  }
+}

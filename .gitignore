@@ -1,0 +1,39 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+.venv-phase2/
+backend/recordings/
+backend/.operator-sessions/
+backend/.authorized-recipients/
+test_resumes/
+backend/benchmarks/.runs/
+benchmarks/voice_lab/results/*
+benchmarks/voice_lab/recordings/*
+benchmarks/voice_lab/transcripts/*
+benchmarks/voice_lab/configuration_snapshots/*
+benchmarks/voice_lab/reports/*/
+benchmarks/voice_lab/audio_fixtures/packs/
+benchmarks/layer_audit/Aira-Deepgram-Replay.zip
+benchmarks/layer_audit/_local/
+!benchmarks/voice_lab/results/.gitkeep
+!benchmarks/voice_lab/recordings/.gitkeep
+!benchmarks/voice_lab/transcripts/.gitkeep
+!benchmarks/voice_lab/configuration_snapshots/.gitkeep
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+*.local
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

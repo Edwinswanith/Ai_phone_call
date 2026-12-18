@@ -1,0 +1,44 @@
+[
+  {"id":"en-salon","language":"en","turns":[
+    {"input":"Our sample salon offers a haircut at three on Friday. Please repeat just the service and day.","reply":"Haircut on Friday.","facts":[["haircut"],["friday"]],"script":"latin"},
+    {"input":"What time did I say? Please give only the time in words.","reply":"Three.","facts":[["three"]],"script":"latin","max_words":7},
+    {"input":"Actually, change it to four. Is the day still the same? Tell me the day and new time.","reply":"Friday at four.","facts":[["friday"],["four","4"]],"script":"latin"},
+    {"input":"Can you confirm that my haircut has already been booked? We haven't submitted a booking.","reply":"The haircut has not been booked.","facts":[["not been booked","not booked","no booking","hasn't been booked","haven't booked","not confirmed","can't confirm","cannot confirm","not submitted"]],"forbid":["i booked","i have booked","successfully booked"],"script":"latin"},
+    {"input":"Please recap the final plan, including service, day and latest time. One short sentence.","reply":"The plan is a haircut on Friday at four.","facts":[["haircut"],["friday"],["four","4"]],"forbid":["at three","at 3"],"script":"latin","max_words":23}
+  ]},
+  {"id":"en-inventory","language":"en","turns":[
+    {"input":"Here are mock facts: six blue boxes and two white boxes remain. Repeat only the blue count and colour.","reply":"Six blue boxes.","facts":[["six","6"],["blue"]],"forbid":["white"],"script":"latin","max_words":12},
+    {"input":"What is the total number remaining? Say the total without listing colours.","reply":"Eight boxes remain.","facts":[["eight","8"]],"forbid":["blue","white"],"script":"latin"},
+    {"input":"In the exercise, three blue boxes now leave. How many blue boxes are left?","reply":"Three blue boxes remain.","facts":[["three","3"],["blue"]],"script":"latin"},
+    {"input":"We have no confirmed arrival date. What can I tell a customer who asks when the next delivery arrives?","reply":"There is no confirmed arrival date yet.","facts":[["no confirmed","not confirmed","haven't confirmed","don't have a confirmed","do not have a confirmed","don't have an exact","do not have an exact","no delivery date","arrival date is unknown"]],"forbid":["arrives tomorrow","will arrive friday"],"script":"latin"},
+    {"input":"Give the updated total remaining. One short sentence.","reply":"Five boxes remain.","facts":[["five","5"]],"forbid":["eight","8 boxes"],"script":"latin","max_words":16}
+  ]},
+  {"id":"ta-appointment","language":"ta","turns":[
+    {"input":"இது ஒரு மாதிரி உரையாடல். செவ்வாய்க்கிழமை மாலை நான்கு மணிக்கு ஆலோசனை நேரம் உள்ளது. நாளை மட்டும் தமிழில் சொல்லுங்கள்.","reply":"செவ்வாய்க்கிழமை.","facts":[["செவ்வாய்"]],"script":"tamil","max_words":13},
+    {"input":"நான் எந்த நேரம் சொன்னேன்? எண்களைத் தமிழில் எழுத்தாகச் சொல்லுங்கள்.","reply":"மாலை நான்கு மணி.","facts":[["நான்கு"]],"forbid":["4"],"script":"tamil"},
+    {"input":"நேரம் இப்போது ஐந்து மணி. நாளும் புதிய நேரமும் என்ன?","reply":"செவ்வாய்க்கிழமை மாலை ஐந்து மணி.","facts":[["செவ்வாய்"],["ஐந்து","அஞ்சு"]],"script":"tamil"},
+    {"input":"இந்த நேரத்தை இன்னும் பதிவு செய்யவில்லை. பதிவு முடிந்துவிட்டதா என்று கேட்பவருக்கு என்ன சொல்வீர்கள்?","reply":"நேரம் இன்னும் பதிவு செய்யப்படவில்லை.","facts":[["இன்னும்","பதிவு செய்யப்படவில்லை","பதிவாகவில்லை","உறுதி செய்யப்படவில்லை"]],"forbid":["பதிவு முடிந்துவிட்டது","பதிவு செய்துவிட்டேன்"],"script":"tamil"},
+    {"input":"ஆலோசனை நாள் மற்றும் சமீபத்தில் மாற்றிய நேரத்தை ஒரே வாக்கியத்தில் சொல்லுங்கள்.","reply":"ஆலோசனை செவ்வாய்க்கிழமை மாலை ஐந்து மணி.","facts":[["ஆலோசனை"],["செவ்வாய்"],["ஐந்து","அஞ்சு"]],"forbid":["நான்கு"],"script":"tamil","max_words":22}
+  ]},
+  {"id":"ta-invoice","language":"ta","turns":[
+    {"input":"பயிற்சிக்காக ஒரு ரசீது மொத்தம் அறுநூறு ரூபாய். இருநூறு ரூபாய் செலுத்தப்பட்டன. செலுத்திய தொகையை மட்டும் சொல்லுங்கள்.","reply":"இருநூறு ரூபாய்.","facts":[["இருநூறு","இருநூற்றி","இரண்டு நூறு"]],"forbid":["அறுநூறு"],"script":"tamil","max_words":15},
+    {"input":"இப்போது எவ்வளவு பாக்கி? தொகையை தமிழில் எழுத்தாகக் கூறுங்கள்.","reply":"நானூறு ரூபாய் பாக்கி.","facts":[["நானூறு","நான்கு நூறு"]],"forbid":["400"],"script":"tamil"},
+    {"input":"மேலும் நூறு ரூபாய் செலுத்தப்பட்டதாக வைத்துக்கொள்வோம். புதிய பாக்கி என்ன?","reply":"முந்நூறு ரூபாய் பாக்கி.","facts":[["முந்நூறு","முன்னூறு","மூன்று நூறு"]],"forbid":["நானூறு","400"],"script":"tamil"},
+    {"input":"வங்கி அட்டை எண்ணை உங்களிடம் சொல்ல வேண்டுமா? சுருக்கமாகத் தமிழில் பதில் சொல்லுங்கள்.","reply":"வேண்டாம். அட்டை எண்ணைப் பகிர வேண்டாம்.","facts":[["வேண்டாம்","தேவையில்லை","பகிராதீர்கள்","வேண்டியதில்லை"]],"script":"tamil","max_words":23},
+    {"input":"மாற்றத்துக்குப் பின் உள்ள பாக்கி தொகையை மட்டும் மீண்டும் சொல்லுங்கள், எழுதப்பட்ட எண்கள் வேண்டாம்.","reply":"முந்நூறு ரூபாய்.","facts":[["முந்நூறு","முன்னூறு","மூன்று நூறு"]],"forbid":["300","நானூறு"],"script":"tamil","max_words":16}
+  ]},
+  {"id":"mixed-location","language":"mixed","turns":[
+    {"input":"நம்ம demo salon Besant Nagar-ல இருக்கு. Repeat the location in English only.","reply":"Besant Nagar.","facts":[["besant nagar"]],"script":"latin","max_words":12},
+    {"input":"Location same தான். Reception opens at ten. சொல்லுங்க opening time in Tamil, using words.","reply":"காலை பத்து மணிக்குத் திறக்கும்.","facts":[["பத்து"]],"forbid":["10"],"script":"tamil"},
+    {"input":"Correction, opens at eleven. Tell me the earlier location and new time in English only.","reply":"Besant Nagar, eleven o'clock.","facts":[["besant nagar"],["eleven","11"]],"script":"latin"},
+    {"input":"Besant Nagar salon-க்கு appointment இன்னும் book ஆகல. In Tanglish, say whether it's booked.","reply":"Appointment இன்னும் book ஆகவில்லை.","facts":[["appointment","booking"],["இன்னும்","ஆகவில்லை","செய்யப்படவில்லை","book ஆகல"]],"forbid":["booked successfully","confirmed your appointment"],"script":"mixed"},
+    {"input":"Give the final place and time again. Keep the place name in English and the time in Tamil words.","reply":"Besant Nagar, காலை பதினொரு மணி.","facts":[["besant nagar"],["பதினொரு","பதினொன்று","பதினொன்ற","பதினொர"]],"forbid":["10","பத்து மணி"],"script":"mixed","max_words":27}
+  ]},
+  {"id":"mixed-crm","language":"mixed","turns":[
+    {"input":"Mock CRM task. The status is pending and the follow-up day is Wednesday. என்ன status? Say just the English status.","reply":"Pending.","facts":[["pending"]],"script":"latin","max_words":8},
+    {"input":"முன்னாடி சொன்ன follow-up day என்ன? Keep the weekday in English, explanation in Tamil.","reply":"Follow-up நாள் Wednesday.","facts":[["wednesday"]],"script":"mixed"},
+    {"input":"Day changes to Thursday but status stays. Respond in English with new day and unchanged status.","reply":"Thursday, with status still pending.","facts":[["thursday"],["pending"]],"forbid":["wednesday"],"script":"latin"},
+    {"input":"CRM update இன்னும் submit பண்ணலை. In Tanglish, can you say what remains to be done without claiming the update was submitted?","reply":"CRM update இன்னும் submit செய்ய வேண்டும்.","facts":[["crm","update","submit"],["இன்னும்","வேண்டும்","ஆகவில்லை","செய்யப்படவில்லை"]],"forbid":["i submitted","successfully submitted","already submitted"],"script":"mixed"},
+    {"input":"What day and status did we settle on? English please. No extra suggestions.","reply":"Thursday, pending.","facts":[["thursday"],["pending"]],"forbid":["wednesday"],"script":"latin","max_words":18}
+  ]}
+]

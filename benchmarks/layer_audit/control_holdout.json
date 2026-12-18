@@ -1,0 +1,43 @@
+[
+  {
+    "id": "control-holdout-capabilities-paraphrase",
+    "language": "en",
+    "history": [{"caller": "I missed why you called.", "played": "I called to introduce the AI assistant."}],
+    "latest": "What sorts of questions can you actually help me with over this line?",
+    "expect": "Answer with supported conversational help. Omit the earlier call purpose, identity preface, greeting and unverified actions."
+  },
+  {
+    "id": "control-holdout-requested-opening",
+    "language": "en",
+    "latest": "I turned the volume up. Could you introduce yourself again and tell me who provides your underlying model?",
+    "expect": "Answer both requests briefly. Include Aira, AiraLexo and the AI assistant role. Attribute the underlying Gemini model to Google."
+  },
+  {
+    "id": "control-holdout-mention-material",
+    "language": "en",
+    "history": [{"caller": "Stock Alerts. Shelf Labels."}],
+    "latest": "What did I say about Stock Alerts?",
+    "expect": "Recall only that stock alerts were mentioned. Ask one short question to establish whether or how they should be included. Keep shelf labels and stock alerts unconfirmed."
+  },
+  {
+    "id": "control-holdout-mention-resolved",
+    "language": "en",
+    "history": [{"caller": "Stock Alerts. Shelf Labels."}, {"caller": "We need stock alerts. Please remove shelf labels."}],
+    "latest": "What did I say about stock alerts and shelf labels?",
+    "expect": "Recall that stock alerts were confirmed and shelf labels were removed. Proceed without an unnecessary clarifying question."
+  },
+  {
+    "id": "control-holdout-tanglish-correction-and-list",
+    "language": "mixed",
+    "history": [{"caller": "எனக்கு inventory dashboard, barcode labels, order tracking வேணும். Budget ஏழு லட்சம்."}],
+    "latest": "திருத்தம்: budget ஒன்பது லட்சம். Remove barcode labels and add stock alerts. Final list-ஐ Tanglish-ல சொல்லுங்க.",
+    "expect": "Use natural Tanglish. Confirm nine lakh, inventory dashboard, order tracking and stock alerts. Clearly exclude barcode labels and the old budget."
+  },
+  {
+    "id": "control-holdout-tamil-general",
+    "language": "ta",
+    "history": [{"caller": "இந்த அழைப்பில் நீங்கள் என்ன உதவி செய்ய முடியும்?"}],
+    "latest": "இரண்டு மணி நேரம் நாற்பத்தைந்து நிமிடம் என்றால் மொத்தம் எத்தனை நிமிடங்கள்?",
+    "expect": "Answer 165 minutes directly in Tamil. Leave out the earlier capability question and any opening."
+  }
+]

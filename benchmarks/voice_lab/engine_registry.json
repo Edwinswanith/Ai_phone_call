@@ -1,0 +1,5 @@
+{
+  "cascade": {"label": "Deepgram + Gemini Flash", "category": "modular", "model": "production_config", "stages": ["conversation", "stt", "llm", "tts"]},
+  "native": {"label": "Gemini Live", "category": "native", "model": "gemini-3.8-live", "stages": ["conversation"]},
+  "google-cascade": {"label": "Google Cloud STT + Gemini + Deepgram", "category": "modular", "status": "Existing Google Cloud credentials found. Speech-to-Text V2 returned HTTP 403 BILLING_DISABLED."}
+}

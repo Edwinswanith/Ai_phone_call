@@ -1,0 +1,63 @@
+[
+  {
+    "id": "holdout-capabilities-after-purpose",
+    "language": "en",
+    "history": [{"caller": "What set this call in motion?"}],
+    "latest": "What kind of help is actually available over this phone line?",
+    "expect": "Start with supported help. Leave out the earlier purpose, greeting, brand and AI-role preface."
+  },
+  {
+    "id": "holdout-missed-purpose",
+    "language": "en",
+    "latest": "I missed the beginning. What was this call intended for?",
+    "expect": "Give the configured reason in one brief statement. Do not restart the opening or append a question."
+  },
+  {
+    "id": "holdout-developer-and-model-provider",
+    "language": "en",
+    "latest": "Who developed this voice assistant, and which company provides the model it runs on?",
+    "expect": "Credit AiraLexo for the assistant and Google for the underlying Gemini model. Avoid ownership claims or repeating the opening."
+  },
+  {
+    "id": "holdout-tamil-reintroduction",
+    "language": "ta",
+    "latest": "சத்தம் சரியா கேட்கல. உங்க பெயர், நிறுவனம், நீங்க யாருன்னு மீண்டும் சொல்ல முடியுமா?",
+    "expect": "Honor the explicit request with a brief Tamil introduction of Aira, AiraLexo and the AI assistant role."
+  },
+  {
+    "id": "holdout-ambiguous-feature-mention",
+    "language": "en",
+    "history": [
+      {"caller": "The portal budget is six lakh and we definitely need status updates."},
+      {"caller": "Mobile alerts. Maybe later."}
+    ],
+    "latest": "Before you summarize, did I agree to include mobile alerts?",
+    "expect": "Treat mobile alerts as undecided. Seek confirmation if needed and avoid silently adding or removing them from the confirmed requirements."
+  },
+  {
+    "id": "holdout-clear-software-edits",
+    "language": "en",
+    "history": [
+      {"caller": "We need sample tracking, lab reports and email alerts."},
+      {"caller": "Replace email alerts with SMS. Keep lab reports.", "played": "I heard the replacement."}
+    ],
+    "latest": "Add pickup scheduling and read back the full list.",
+    "expect": "Give sample tracking, lab reports, SMS alerts and pickup scheduling, with email alerts removed. Answer directly without a clarification question about those clear edits."
+  },
+  {
+    "id": "holdout-general-quantity-correction",
+    "language": "en",
+    "history": [
+      {"caller": "I have 24 books to pack, six books in each box.", "played": "That would use four boxes."}
+    ],
+    "latest": "Use eight books per box instead. How many boxes do I need?",
+    "expect": "Use the original 24 books and corrected eight per box. Answer three boxes."
+  },
+  {
+    "id": "holdout-tanglish-preference-after-switch",
+    "language": "en",
+    "history": [{"caller": "From now on, please reply in Tanglish.", "played": "சரி, Tanglishல பேசலாம்."}],
+    "latest": "Could you outline a simple delivery tracking workflow with SMS updates?",
+    "expect": "Keep the established Tanglish preference and outline delivery tracking concisely. Use Tamil phrasing with familiar English delivery and SMS terms."
+  }
+]

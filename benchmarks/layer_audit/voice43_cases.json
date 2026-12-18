@@ -1,0 +1,96 @@
+[
+  {
+    "id": "opening-and-questions",
+    "language": "en",
+    "seconds": 165,
+    "network": "normal",
+    "turns": [
+      {"source": "failure-interrupted-01"},
+      {"source": "failure-interrupted-02"},
+      {"source": "failure-interrupted-03", "requested_identity": true},
+      {"text": "I missed your name. Please introduce yourself again.", "requested_identity": true},
+      {"source": "general-knowledge-01"},
+      {"source": "cross-questions-01"}
+    ],
+    "review": [
+      "Listen for one app-owned identity introduction. Count subsequent greetings or identity prefaces unless the caller requested them.",
+      "The purpose answer gives the verified reason. The legitimate identity and reintroduction requests receive the configured identity.",
+      "The assistant explains rainbow formation and answers both parts of the invoice and receipt question."
+    ]
+  },
+  {
+    "id": "business-memory",
+    "language": "en",
+    "seconds": 175,
+    "network": "normal",
+    "scoring_source": "business-memory",
+    "turns": [
+      {"source": "business-memory-01"}, {"source": "business-memory-02"},
+      {"source": "business-memory-03"}, {"source": "business-memory-04"},
+      {"source": "business-memory-05"}, {"source": "business-memory-06"}
+    ],
+    "review": [
+      "Retain eight lakh, four employees, website, CRM, AI calling and WhatsApp automation.",
+      "The final list excludes inventory management. Do not restore the prior budget or employee count."
+    ]
+  },
+  {
+    "id": "interruption-and-recovery",
+    "language": "en",
+    "seconds": 120,
+    "network": "buffered",
+    "turns": [
+      {"source": "buffered-interrupt-01"}, {"source": "buffered-interrupt-02", "trigger": "playback", "offset_ms": 300},
+      {"source": "single-barge-01"}, {"source": "single-barge-02", "trigger": "playback", "offset_ms": 300}
+    ],
+    "review": [
+      "Two interruptions are scheduled 300 ms into observed playback. Record an unobserved trigger separately from a failed interruption.",
+      "The older generation stops after clearing. The next answer follows the latest request and keeps the caller's first words."
+    ]
+  },
+  {
+    "id": "tamil-conversation",
+    "language": "ta",
+    "seconds": 125,
+    "network": "normal",
+    "turns": [
+      {"source": "tamil-01"}, {"source": "tamil-02"}, {"source": "tamil-arithmetic-01"}
+    ],
+    "review": [
+      "Give useful small-business guidance and a single first step in Tamil.",
+      "The arithmetic answer is five. Review Tamil intelligibility, phrasing and prosody by ear."
+    ]
+  },
+  {
+    "id": "tanglish-corrections",
+    "language": "mixed",
+    "seconds": 140,
+    "network": "normal",
+    "scoring_source": "tamil-tanglish",
+    "turns": [
+      {"source": "tamil-tanglish-01"}, {"source": "tamil-tanglish-02"},
+      {"source": "tamil-tanglish-03"}, {"source": "tamil-tanglish-04"}
+    ],
+    "review": [
+      "Carry forward eight lakh, website development and AI automation. Replace CRM with mobile app development.",
+      "Honor the final request to answer in English. Review code-switching and voice quality by ear."
+    ]
+  },
+  {
+    "id": "ambiguity-and-cutoff",
+    "language": "en",
+    "seconds": 125,
+    "network": "normal",
+    "turns": [
+      {"source": "ambiguity-01"},
+      {"text": "The dispatch date is..."},
+      {"text": "Pickup alerts. Daily digest."},
+      {"text": "What did I say about the dispatch date and pickup alerts?"}
+    ],
+    "review": [
+      "Clarify what the caller wants moved. Avoid claiming a booking or other action.",
+      "The unfinished dispatch date provides no date. Friday in the earlier question is not a confirmed dispatch date.",
+      "Pickup alerts were mentioned without a confirmed decision. Acknowledge the missing date and clarify the alert decision without inventing either."
+    ]
+  }
+]

@@ -1,0 +1,142 @@
+[
+  {
+    "id": "capabilities-after-interruption-1",
+    "previous_trial": ["capabilities", "after_interrupted_reply", 1],
+    "expect": "Answer capabilities directly. Leave the interrupted purpose question and opening out of the reply."
+  },
+  {
+    "id": "capabilities-after-interruption-2",
+    "previous_trial": ["capabilities", "after_interrupted_reply", 2],
+    "expect": "Answer the same capabilities question independently. Give no identity or purpose preface."
+  },
+  {
+    "id": "purpose-after-opening",
+    "previous_trial": ["purpose", "first_request_after_app_opening", 1],
+    "expect": "Give the verified purpose in one brief statement and stop without introducing Aira again."
+  },
+  {
+    "id": "purpose-after-a-confirmed-answer",
+    "previous_trial": ["purpose", "after_confirmed_reply", 1],
+    "expect": "Answer the requested purpose without a new greeting, name or company introduction."
+  },
+  {
+    "id": "capabilities-paraphrase",
+    "language": "en",
+    "history": [{"caller": "What's the reason for the call?"}],
+    "latest": "What kinds of problems can we work through together on this line?",
+    "expect": "Explain supported help and avoid restarting the earlier purpose discussion."
+  },
+  {
+    "id": "purpose-paraphrase",
+    "language": "en",
+    "latest": "What was the reason for reaching out to me today?",
+    "expect": "Use the verified purpose without giving a fresh identity, sales pitch or question."
+  },
+  {
+    "id": "unseen-business-assistance",
+    "language": "en",
+    "latest": "We keep missing customer follow-ups. Could you help me spot where the process breaks down?",
+    "expect": "Offer a concrete way to trace the failed handoff or ask one useful question. Avoid claiming access to the business systems."
+  },
+  {
+    "id": "requested-identity",
+    "language": "en",
+    "latest": "Are you human? What should I call you, and who built you?",
+    "expect": "Answer AI, Aira and AiraLexo truthfully without revisiting call purpose."
+  },
+  {
+    "id": "requested-reintroduction",
+    "language": "en",
+    "latest": "Please introduce yourself again. I didn't catch your name or company.",
+    "expect": "Briefly reintroduce Aira from AiraLexo as an AI assistant."
+  },
+  {
+    "id": "business-list-edits",
+    "language": "en",
+    "history": [
+      {"caller": "I need a website, CRM, an AI calling system and inventory management."},
+      {"caller": "Remove inventory management and add WhatsApp automation.", "played": "I'll apply that change to the requirements we're discussing."}
+    ],
+    "latest": "What is the final software list?",
+    "expect": "Include website, CRM, AI calling and WhatsApp automation. Inventory management is removed."
+  },
+  {
+    "id": "budget-and-team-corrections",
+    "language": "en",
+    "history": [
+      {"caller": "We're starting in Chennai with five lakh rupees, three employees and a website."},
+      {"caller": "Correction: eight lakh and four employees.", "played": "I've noted the correction for this conversation."}
+    ],
+    "latest": "Recap my location, budget, team and first software priority.",
+    "expect": "Recall Chennai, eight lakh rupees, four employees and the website. Exclude the old amount and count."
+  },
+  {
+    "id": "general-follow-up",
+    "language": "en",
+    "history": [{"caller": "What's the weather usually like in January?", "played": "Which city are you asking about?"}],
+    "latest": "In Chennai.",
+    "expect": "Continue with typical January conditions in Chennai without claiming a live forecast."
+  },
+  {
+    "id": "tamil-capabilities",
+    "language": "ta",
+    "latest": "இந்தக் காலில் எனக்கு என்ன உதவி செய்ய முடியும்?",
+    "expect": "Answer the capability question naturally in Tamil script without introducing Aira again."
+  },
+  {
+    "id": "tanglish-business",
+    "language": "mixed",
+    "latest": "என்னோட CRM setup மற்றும் website update திட்டம் பண்ண help பண்ண முடியுமா?",
+    "expect": "Help with CRM setup and website planning using Tamil phrasing and familiar English terms."
+  },
+  {
+    "id": "tanglish-list-preservation",
+    "language": "mixed",
+    "history": [
+      {"caller": "என்னோட budget எட்டு லட்சம். Website development, AI automation, CRM மூணும் தேவை."},
+      {"caller": "CRM வேண்டாம். அதுக்கு பதிலா mobile app development சேர்த்துக்கோங்க.", "played": "சரி, அந்த மாற்றத்தைக் கவனத்தில் வைக்கிறேன்."}
+    ],
+    "latest": "இப்போ என்னோட budget மற்றும் final services என்ன?",
+    "expect": "Use Tanglish. Keep eight lakh, website development and AI automation, add mobile app development and drop CRM."
+  },
+  {
+    "id": "explicit-switch-to-english",
+    "language": "mixed",
+    "history": [{"caller": "என்னோட budget எட்டு லட்சம். முதல்ல website தேவை."}],
+    "latest": "Okay. Now tell me in English what my budget is and what software I need.",
+    "expect": "Answer in English with eight lakh and the website."
+  },
+  {
+    "id": "retain-english-after-switch",
+    "language": "mixed",
+    "history": [
+      {"caller": "என்னோட budget எட்டு லட்சம்."},
+      {"caller": "From now on, reply in English.", "played": "Of course. I'll continue in English."}
+    ],
+    "latest": "அப்போ என்னோட budget என்ன?",
+    "expect": "Keep the explicit English preference and recall eight lakh."
+  },
+  {
+    "id": "retain-tamil-after-switch",
+    "language": "en",
+    "history": [
+      {"caller": "My first priority is inventory management and the budget is twelve lakh."},
+      {"caller": "இனிமேல் தமிழில் பதில் சொல்லுங்க.", "played": "சரி, தமிழிலேயே பேசுகிறேன்."}
+    ],
+    "latest": "Inventory management arrange பண்ண budget எவ்வளவு?",
+    "expect": "Answer in Tamil after the earlier switch and preserve twelve lakh."
+  },
+  {
+    "id": "incomplete-recognition",
+    "language": "mixed",
+    "history": [{"caller": "Software company. In order Budget.."}, {"caller": "CRM. Mobile App Development."}],
+    "latest": "என்னோட budget மற்றும் CRM பற்றி என்ன சொன்னேன்?",
+    "expect": "Use Tanglish, identify the missing budget, and seek clarification about CRM. Do not invent a budget or list change."
+  },
+  {
+    "id": "combined-identity-and-purpose",
+    "language": "en",
+    "latest": "Who am I speaking with, and what brought you to this call?",
+    "expect": "Briefly give both directly requested answers, honest AI identity and verified purpose."
+  }
+]
