@@ -122,6 +122,8 @@ class Conversation:
     interview_report: dict | None = None
     opening_evidence: list[dict] = field(default_factory=list)
     personal_trace: list[dict] = field(default_factory=list, repr=False)
+    # Operator-selected providers for a browser test call. Empty means the configured pipeline.
+    voice_options: dict[str, str] = field(default_factory=dict)
 
     def stamp(self, status: str) -> None:
         if self.ended_at or self.status == status:
@@ -164,7 +166,8 @@ class Conversation:
         })
 
     def audit_speech(self, event: str, **details: object) -> None:
-        if self.speech_audit is not None and self.interview and self.interview.local_microphone:
+        if self.speech_audit is not None and self.interview and (
+                self.interview.local_microphone or self.interview.web_call):
             self.speech_audit.append({
                 "event": event, "phase": self.interview.phase,
                 "elapsed_ms": round((time.monotonic() - (self.started_monotonic or self.created_monotonic)) * 1000, 1),

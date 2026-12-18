@@ -7,6 +7,7 @@ import re
 from array import array
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from datetime import datetime, timedelta, timezone
 from sys import byteorder
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -39,7 +40,7 @@ INTERVIEWER_NAME = "Arjun"
 INTERVIEW_CLOSE_GRACE = 30
 MIN_INTERVIEW_SECONDS = 120
 GATE_FILLER = re.compile(r"\b(?:um+|uh+|erm+|hmm+)\b")
-IDENTITY_AFFIRMATIVE = r"(?:yes|yeah|yep|yup|sure|absolutely)"
+IDENTITY_AFFIRMATIVE = r"(?:yes|yeah|ya|yep|yup|sure|absolutely)"
 IDENTITY_LEAD = re.compile(rf"^{IDENTITY_AFFIRMATIVE}(?: (?:(?:and|well) )?{IDENTITY_AFFIRMATIVE})*\b")
 IDENTITY_DIRECT = re.compile(
     r"(?:(?:i am|i m) )?speaking|i am|correct|(?:that|it) (?:s|is) (?:me|right|correct)|"
@@ -64,11 +65,73 @@ AUTOMATION_QUESTION = re.compile(
     r"(?: please)?"
 )
 IDENTITY_EDGE_INITIALS = re.compile(r"^(?:[^\W\d_] )+|(?: [^\W\d_])+$")
+IDENTITY_NAME_FRAGMENTS = {"different_or_incomplete_name", "no_identity_attestation"}
+# Recognizers often hear "Manoj here" as "Manoj is here". After an explicit yes this still names the speaker.
+IDENTITY_IS_HERE = re.compile(r" is(?= (?:speaking(?: here)?|here)$)")
+
+
+def spoken_candidate_name(name: str) -> str:
+    """Drop leading and trailing initials, which are awkward to hear and to repeat back."""
+    parts = name.split()
+    is_initial = lambda part: sum(char.isalpha() for char in part) <= 1  # noqa: E731
+    if all(is_initial(part) for part in parts):
+        return name
+    while len(parts) > 1 and is_initial(parts[-1]):
+        parts = parts[:-1]
+    while len(parts) > 1 and is_initial(parts[0]):
+        parts = parts[1:]
+    return " ".join(parts).rstrip(".") or name
+
+
+def similar_name(heard: str, expected: str) -> bool:
+    """Tolerate a recognizer's near miss of one name, such as Manas or Mano for Manoj."""
+    if heard == expected:
+        return True
+    if len(heard) < 3 or len(expected) < 3 or heard[0] != expected[0]:
+        return False
+    ratio = SequenceMatcher(None, heard, expected).ratio()
+    shared = next((index for index, pair in enumerate(zip(heard, expected)) if pair[0] != pair[1]),
+                  min(len(heard), len(expected)))
+    return ratio >= .8 or (shared >= 3 and abs(len(heard) - len(expected)) <= 1 and ratio >= .6)
+
+
+def resembles_candidate(spoken: str, candidate_name: str, *, full_name: bool = False) -> bool:
+    """Whether spoken words are the candidate's own name as a recognizer may hear it.
+
+    People answer with any part of their name, so each spoken word must match a different part of the candidate's
+    name, in any order. Another surname, a relative or a third-person phrase leaves a word unmatched and fails.
+    Trailing initials may arrive as one misheard word, such as Aram for R M.
+    """
+    expected = normalized(normalize("NFKC", candidate_name))
+    names = IDENTITY_EDGE_INITIALS.sub("", expected).split()
+    heard = spoken.split()
+    if not names or not heard:
+        return False
+    unmatched = list(names)
+    extra = []
+    for word in heard:
+        match = next((name for name in unmatched if similar_name(word, name)), None)
+        if match is None:
+            extra.append(word)
+        else:
+            unmatched.remove(match)
+    if len(unmatched) == len(names) or (full_name and unmatched):
+        return False
+    initials = [part for part in expected.split() if len(part) == 1]
+    extra = [word for word in extra if word not in initials]
+    if not extra:
+        return True
+    # Initials can arrive as one sounded-out word: it must end the reply and contain those letters in order.
+    letters = iter(extra[0])
+    return (bool(initials) and len(extra) == 1 and len(extra[0]) >= 3 and heard[-1] == extra[0]
+            and all(initial in letters for initial in initials))
+
+
 CONTINUE = r"(?:continue|proceed|start|begin|carry on|go(?: right)? (?:on|ahead)|get started)"
 CALL_ACTION = rf"(?:talk|chat|speak|discuss(?: (?:the |this )?(?:role|job|position|application|interview))?|{CONTINUE})"
 CALL_SCOPE = r"(?: (?:with )?(?:the |this )?(?:interview|call|screening))?"
 NOW = r"(?: (?:right )?now(?: itself)?)?"
-AFFIRMATIVE_MARKER = r"(?:yes|yeah|yep|yup|sure|absolutely|certainly|definitely|of course|no problem)"
+AFFIRMATIVE_MARKER = r"(?:yes|yeah|ya|yep|yup|sure|absolutely|certainly|definitely|of course|no problem)"
 ACKNOWLEDGMENT = r"(?:ok|okay|all right|alright|right)"
 CONSENT_LEAD = rf"(?:{AFFIRMATIVE_MARKER}|{ACKNOWLEDGMENT})"
 LEADING_AGREEMENT = re.compile(rf"^{CONSENT_LEAD}(?: (?:and |then )?{CONSENT_LEAD})*\b")
@@ -390,15 +453,19 @@ def identity_decision(text: str, reply: str, candidate_name: str) -> tuple[str, 
 
     expected = normalized(normalize("NFKC", candidate_name))
     without_initials = IDENTITY_EDGE_INITIALS.sub("", expected)
+    if affirmative:
+        spoken_name = IDENTITY_IS_HERE.sub("", spoken_name)
     claimed_names = {
         IDENTITY_SPEAKER_ENDING.sub("", part)
         for part in (spoken_name, IDENTITY_ADDRESS.sub("", spoken_name))
     } - {""}
     if claimed_names.intersection({expected, without_initials}):
         return "yes", "matching_name"
-    # A first name alone needs an explicit affirmative to the named question.
     if affirmative and without_initials.partition(" ")[0] in claimed_names:
         return "yes", "affirmed_first_name"
+    # Any part of the candidate's own name, as the recognizer heard it, attests identity.
+    if any(resembles_candidate(name, candidate_name) for name in claimed_names):
+        return "yes", "affirmed_similar_name" if affirmative else "stated_own_name"
     return "unclear", "different_or_incomplete_name"
 
 
@@ -813,13 +880,22 @@ class InterviewGateReply:
     interim_duration_unresolved: bool = False
     uncertain_finals: set[tuple[float, float]] = field(default_factory=set, repr=False)
     earlier_questions: tuple[str, ...] = ()
+    early_answer: bool = False
+    audible_run: int = 0
+    audio_gap_at: float = 0.0
+    finalize_requested_end: float = 0.0
 
     def observe_audio(self, pcm: bytes, current: float) -> None:
         samples = array("h", pcm)
         if byteorder != "little":
             samples.byteswap()
         audible = sum(sample * sample for sample in samples) >= ACTIVE_RMS_THRESHOLD ** 2 * len(samples)
-        if audible:
+        self.audible_run = self.audible_run + 1 if audible else 0
+        if audible and self.audible_run < SUSTAINED_VOICE_PACKETS:
+            # Not yet speech. Leave the quiet timer running, so one noise cannot hold the decision back.
+            if self.quiet_since is None:
+                self.quiet_since = current
+        elif audible:
             if self.first_voice_at is None:
                 self.first_voice_at = current
             self.last_voice_at = current
@@ -828,6 +904,7 @@ class InterviewGateReply:
             self.quiet_since = current
             self.first_voice_at = None
             self.last_voice_at = None
+            self.audio_gap_at = current
         elif self.quiet_since is None:
             self.quiet_since = current
         self.last_audio_at = current
@@ -920,6 +997,28 @@ class InterviewGateReply:
                 and (not observed_voice or self.last_final_at >= self.last_voice_at)
                 and self.quiet(current) and current - self.last_final_at >= .6)
 
+    def settled(self, current: float) -> bool:
+        """The recognizer finished the reply and has heard no further words, whatever the room noise.
+
+        Audio must have kept arriving since that final: a stalled or disconnected line proves nothing.
+        """
+        return (self.has_complete_text and bool(self.segments) and current - self.last_final_at >= REPLY_SETTLED_SECONDS
+                and self.last_audio_at is not None and current - self.last_audio_at <= .30
+                and self.audio_gap_at <= self.last_final_at
+                and (self.pending_word_at is None or current - self.pending_word_at >= REPLY_SETTLED_SECONDS))
+
+    def needs_finalize(self, current: float) -> bool:
+        """Interim words are waiting and the speaker has stopped, so ask the recognizer to finish them now.
+
+        The line going quiet shows that. In a noisy room, so does the recognizer adding no words for a second.
+        """
+        if (self.pending_word_end <= self.final_word_end + .03 or self.pending_word_end <= self.finalize_requested_end
+                or self.last_audio_at is None or current - self.last_audio_at > .30):
+            return False
+        quiet = self.quiet_since is not None and current - self.quiet_since >= FINALIZE_AFTER_QUIET_SECONDS
+        stalled = self.pending_word_at is not None and current - self.pending_word_at >= FINALIZE_AFTER_STALLED_WORDS_SECONDS
+        return quiet or stalled
+
     def unsettled_availability_expired(self, current: float) -> bool:
         # Unmatched interim audio is never promoted to a final. Wait for live
         # silence and a bounded opportunity for the provider to finalize it.
@@ -947,6 +1046,12 @@ class InterviewGateReply:
 
 OPENING_REPLY_SECONDS = 18
 OPENING_FINAL_GRACE_SECONDS = 2
+# A click, breath or chair noise is one or two packets. Speech is sustained.
+SUSTAINED_VOICE_PACKETS = 3
+# The recognizer reports new words within about a second of hearing them. Without any, the reply is over.
+REPLY_SETTLED_SECONDS = 1.5
+FINALIZE_AFTER_QUIET_SECONDS = .5
+FINALIZE_AFTER_STALLED_WORDS_SECONDS = 1.0
 OPENING_RECOVERY_PLAYBACK_SECONDS = 6
 OPENING_RECOVERY_REPLY_SECONDS = 10
 
@@ -1073,6 +1178,7 @@ class InterviewState:
     questions_asked: int = 0
     personal_test: bool = False
     local_microphone: bool = False
+    web_call: bool = False
     organization_verified: bool = False
     last_question: str = ""
     outstanding_question: InterviewQuestion | None = field(default=None, repr=False)
@@ -1124,6 +1230,14 @@ class InterviewState:
     @property
     def hard_seconds(self) -> int:
         return self.target_seconds + INTERVIEW_CLOSE_GRACE
+
+    def names_candidate(self, text: str) -> bool:
+        """Whether a reply fragment only states the candidate's own name, allowing a recognizer's near miss."""
+        fragment = IDENTITY_COURTESY_LEAD.sub("", " ".join(GATE_FILLER.sub(" ", normalized(text)).split()))
+        introduction = IDENTITY_SELF_INTRO.fullmatch(fragment)
+        claimed = IDENTITY_IS_HERE.sub("", IDENTITY_ADDRESS.sub("", introduction[1] if introduction else fragment))
+        claimed = IDENTITY_SPEAKER_ENDING.sub("", claimed)
+        return resembles_candidate(claimed, self.application.candidate_name)
 
     def opening_answer(self, question: str) -> str:
         organization = self.spoken_organization
@@ -1191,7 +1305,7 @@ class InterviewState:
         elif explain_purpose:
             answer = self.opening_answer("purpose_question")
         if self.phase == "identity":
-            name = self.application.candidate_name.rstrip(".") or self.application.candidate_name
+            name = spoken_candidate_name(self.application.candidate_name)
             if clarification:
                 if prefix:
                     return f"{prefix} Could you confirm your full name?"
@@ -1339,10 +1453,14 @@ class InterviewState:
 
         # A later contradiction, condition or qualification can veto consent.
         decision = next((item for item in statements if item.kind in {"no", "unavailable", "declined"}), None)
+        # A repeated or split reply such as "Yes. Manoj here." confirms once. Only another name can veto it.
+        confirmed = phase == "identity" and any(item.kind == "yes" for item in statements)
         if decision is None:
             decision = next((item for item in statements if item.kind == "unclear"
-                             and (phase != "availability" or item.reason not in NEUTRAL_AVAILABILITY_EVIDENCE)), None)
-        if decision is None and phase == "availability":
+                             and (phase != "availability" or item.reason not in NEUTRAL_AVAILABILITY_EVIDENCE)
+                             and not (confirmed and item.reason in IDENTITY_NAME_FRAGMENTS
+                                      and self.names_candidate(item.text))), None)
+        if decision is None and (phase == "availability" or confirmed):
             decision = next((item for item in statements if item.kind == "yes"), None)
         if decision is None:
             decision = statements[0] if statements else OpeningEvidence("unclear", "no_statement", "")
@@ -1375,7 +1493,10 @@ class InterviewState:
             name_required = self.identity_name_required if heard_name_required is None else heard_name_required
             if name_required:
                 expected = normalized(self.application.candidate_name)
-                if "?" not in candidate_text and reply in {expected, IDENTITY_EDGE_INITIALS.sub("", expected)}:
+                without_initials = IDENTITY_EDGE_INITIALS.sub("", expected)
+                if "?" not in candidate_text and (reply in {expected, without_initials}
+                                                  or resembles_candidate(reply, self.application.candidate_name,
+                                                                         full_name=True)):
                     return "yes", "matching_name"
                 if decision == "yes" and reason != "matching_name":
                     return "unclear", "name_confirmation_required"
@@ -1633,6 +1754,7 @@ class InterviewState:
         return {
             "candidate_name": self.application.candidate_name, "role": self.application.role,
             "organization": self.spoken_organization, "practice": self.local_microphone or self.personal_test,
+            "web_call": self.web_call,
             "phase": self.phase, "target_duration_seconds": self.target_seconds,
             "hard_duration_seconds": self.hard_seconds, "identity_status": self.identity,
             "participation": self.agreement, "questions_asked": self.questions_asked,

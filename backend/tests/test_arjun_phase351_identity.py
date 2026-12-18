@@ -37,7 +37,7 @@ from tests.test_interviews import acknowledge_gate, gate_result, replay_gate_pcm
     ("Yes, yeah, I'm Anika Das.", "unclear"),
     ("It's Anika Das speaking.", "unclear"),
     ("Yes, myself Anika Rao's brother.", "unclear"),
-    ("Yes, Anika Rao is here.", "unclear"),
+    ("Yes, Anika Rao is here.", "yes"),
     ("I'm here.", "unclear"),
     ("Yes, I'm here, but I'm her brother.", "unclear"),
     ("Yeah, I'm here. I can put them on.", "unclear"),

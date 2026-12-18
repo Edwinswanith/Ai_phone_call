@@ -162,14 +162,14 @@ class Conversations:
         if call.provider_finished:
             return True
         provider = build_telephony_provider(self.settings, transport=self.transport)
-        if provider is None or call.call_uuid is None:
+        if provider is None or not (call.call_uuid or call.request_id):
             return False
         try:
-            if await provider.hang_up(call.call_uuid):
+            if await provider.hang_up(call.call_uuid, call.request_id):
                 call.provider_finished = True
-            return call.provider_finished
-        except httpx.HTTPError:
-            return call.provider_finished
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Plivo hang-up for %s failed (%s)", call.id, type(exc).__name__)
+        return call.provider_finished
 
     async def check_answer_url(self, call: Conversation, url: str) -> None:
         token = self.settings.plivo_auth_token
@@ -278,8 +278,7 @@ class Conversations:
                         call.error_component = "Plivo" if result.code else "Plivo media stream"
                         call.end("provider_hangup" if result.code else "no_media_timeout", result.failure_message())
                 elif not call.started_at and age >= INITIALIZATION_TIMEOUT and not call.ended_at:
-                    if call.call_uuid:
-                        await self.hangup(call)
+                    if await self.hangup(call) or call.call_uuid:
                         call.end("no_media_timeout", "No media stream connected before the initialization deadline.")
                     elif call.status != "outcome_uncertain":
                         call.error = "No media stream connected. Waiting for Plivo to confirm the call is no longer active."

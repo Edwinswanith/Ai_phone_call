@@ -724,7 +724,7 @@ def test_personal_identity_clarification_accepts_a_delayed_name_without_initial(
         await stt._on_message(gate_result(first_reply, 2.1, 1.5, speech_final=True))
         assert state.phase == "identity" and state.gate_clarified and state.gate_played_at is None
         expected_question = ("Could you confirm your full name?" if first_reply == "Who is calling?" else
-                             "Am I speaking with Vikram Kumar U?")
+                             "Am I speaking with Vikram Kumar?")
         assert spoken[-1].startswith(initial_intro) and spoken[-1].endswith(expected_question)
         if first_reply == "Who is calling?":
             assert "didn't quite catch" not in spoken[-1]
@@ -874,7 +874,7 @@ def test_wrong_person_and_uncertain_availability_cannot_unlock_application_detai
     ("Who is calling?", "who_is_calling"),
     ("I think so.", "unclear"),
     ("Vikram?", "unclear"),
-    ("This is Vikram.", "unclear"),
+    ("This is Vikram.", "yes"),
     ("", "unclear"),
 ])
 def test_identity_accepts_clear_attestations_with_optional_initial(phrase, decision):

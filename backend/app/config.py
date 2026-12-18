@@ -6,6 +6,7 @@ API responses by accident.
 
 from __future__ import annotations
 
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +29,12 @@ PLIVO_SAMPLE_ANSWER_URL = "https://s3.amazonaws.com/static.plivo.com/answer.xml"
 PLIVO_SAMPLE_GREETING_TEXT = "Congratulations! You've made your first outbound call!"
 DEEPGRAM_INDIA_WS = "wss://api.in.deepgram.com"
 TELEPHONY_SAMPLE_RATE = 8000
-DASHBOARD_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+# Override with a comma-separated DASHBOARD_ORIGINS when the dashboard runs on another local port.
+DASHBOARD_ORIGINS = tuple(
+    origin.strip() for origin in
+    os.environ.get("DASHBOARD_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+)
 GEMINI_FLASH_THINKING_LEVELS = {"gemini-3.5-flash": "minimal", "gemini-3.8-flash": "low"}
 
 
@@ -54,6 +60,7 @@ class Settings(BaseSettings):
     # Conversation providers
     deepgram_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    elevenlabs_api_key: SecretStr | None = None
 
     ai_conversation_enabled: bool = False
     media_routing_approved: bool = False
@@ -85,6 +92,9 @@ class Settings(BaseSettings):
     sana_fast_playback_interruption: bool = True
     sana_performance_trace_enabled: bool = False
     sana_technical_keyterms: bool = False
+    sana_name_keyterm: bool = False
+    sana_identity_review: bool = False
+    sana_identity_review_model: str = Field(default="gemini-3.5-flash-lite", pattern=r"^gemini-[a-z0-9.-]{1,60}$")
     sana_organization: str = Field(default="", max_length=80)
     sana_simulation_organization: str = Field(default="Wipro", min_length=1, max_length=80)
     sana_tts_english_model: str = Field(default="flux-deepak-en", pattern=r"^flux-[a-z0-9-]+-en$")
@@ -121,6 +131,7 @@ class Settings(BaseSettings):
         "plivo_auth_token",
         "deepgram_api_key",
         "gemini_api_key",
+        "elevenlabs_api_key",
         "conversation_operator_token",
         mode="before",
     )

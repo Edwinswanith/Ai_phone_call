@@ -170,10 +170,25 @@ class PlivoProvider(TelephonyProvider):
             provider_message=body.get("message"),
         )
 
-    async def hang_up(self, call_uuid: str) -> bool:
+    async def hang_up(self, call_uuid: str | None, request_id: str | None = None) -> bool:
+        """End the call, live or still ringing. True only once Plivo shows the call is gone.
+
+        Plivo's hang-up (``DELETE /Call/{uuid}/``) covers answered calls; a call
+        that is still ringing is cancelled with ``DELETE /Request/{request_uuid}/``.
+        A 404 from both means neither exists, so the call record must show an
+        end time before the call is reported as ended.
+        """
+        targets = [(kind, identity) for kind, identity in (("Call", call_uuid), ("Request", request_id)) if identity]
+        if not targets:
+            return False
         async with self._client() as client:
-            response = await client.delete(f"/Account/{self._auth_id}/Call/{call_uuid}/")
-        return response.status_code == 204
+            for kind, identity in targets:
+                response = await client.delete(f"/Account/{self._auth_id}/{kind}/{identity}/")
+                if response.status_code == 204:
+                    return True
+                if response.status_code != 404:
+                    return False
+        return await self.completed_call(call_uuid or request_id) is not None
 
     async def completed_call(self, call_uuid: str) -> PlivoHangup | None:
         async with self._client() as client:

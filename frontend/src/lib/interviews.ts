@@ -1,10 +1,29 @@
 import { fetchConversation, type ConversationResult, type RecordingMode, type VoiceReadiness } from '@/lib/conversations'
 
+export interface WebCallChoice {
+  id: string
+  label: string
+  provider: string
+  note: string
+  available: boolean
+}
+
+export interface WebCallOptions {
+  defaults: { stt: string; llm_model: string; voice: string }
+  stt: WebCallChoice[]
+  llm_model: WebCallChoice[]
+  voice: WebCallChoice[]
+}
+
 export interface InterviewConfig {
   roles: string[]
   default_job_descriptions: Record<string, string>
   organization: string | null
   tts_english_model: string
+  stt_provider?: string
+  stt_model?: string
+  llm_model?: string
+  web_call_options?: WebCallOptions
   default_duration_seconds: number
   minimum_duration_seconds: number
   maximum_duration_seconds: number

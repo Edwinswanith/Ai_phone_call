@@ -14,6 +14,19 @@ export type SpeechAuditEvent = {
   endpoint?: boolean
   words?: { word: string; confidence: number | null; start_ms: number; end_ms: number }[]
 }
+export interface WebCallApplication {
+  candidate_name: string
+  role: string
+  job_description: string
+  resume_text: string
+  priority_requirements?: string[]
+  target_duration_seconds: number
+}
+export interface WebCallEngine {
+  stt: string
+  llm_model: string
+  voice: string
+}
 export type MicrophoneLevel = { rms: number; peak: number; inputRate?: number; processedRate?: number }
 export type MicrophoneStatus = {
   event: 'interviewStatus'
@@ -27,6 +40,12 @@ export type MicrophoneStatus = {
   interim?: TranscriptLine
   speech_audit?: SpeechAuditEvent[]
   latency?: Record<string, { n: number; median_ms: number; p95_ms: number }>
+  call_id?: string
+  identity?: string
+  participation?: string
+  questions_asked?: number
+  recording_status?: string
+  transcript_status?: string
 }
 
 type MediaEvent =
@@ -58,13 +77,16 @@ export function microphoneError(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not open the microphone.'
 }
 
+/** Stops the test. Pass true to let the server finish and save before the socket closes. */
+export type StopMicrophone = (graceful?: boolean) => void
+
 export function startSanaMicrophone(callbacks: {
   status: (value: MicrophoneStatus) => void
   ended: () => void
   error: (message: string) => void
   level?: (value: MicrophoneLevel) => void
   sample?: (value: Blob) => void
-}, options: { diagnostics?: boolean; nativeOnly?: boolean; deviceId?: string } = {}): () => void {
+}, options: { diagnostics?: boolean; nativeOnly?: boolean; deviceId?: string; webCall?: WebCallApplication; engine?: WebCallEngine } = {}): StopMicrophone {
   let context: AudioContext | undefined
   let mic: MediaStream | undefined
   let socket: WebSocket | undefined
@@ -209,7 +231,9 @@ export function startSanaMicrophone(callbacks: {
     const url = new URL('/api/voice-lab/sana/microphone', window.location.href)
     url.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     socket = new WebSocket(url)
-    socket.onopen = () => socket?.send(options.diagnostics ? 'diagnostics' : 'start')
+    socket.onopen = () => socket?.send(options.webCall
+      ? JSON.stringify({ mode: 'web_call', application: options.webCall, engine: options.engine })
+      : options.diagnostics ? 'diagnostics' : 'start')
     socket.onmessage = ({ data }) => {
       try {
         receive(JSON.parse(data as string) as MediaEvent)
@@ -226,6 +250,19 @@ export function startSanaMicrophone(callbacks: {
     }
   }
 
+  function end(graceful?: boolean) {
+    if (!graceful || disposed || !streamId || socket?.readyState !== WebSocket.OPEN) {
+      stop()
+      return
+    }
+    // Stop capturing, ask the server to close the call, and wait for its final status before closing.
+    mic?.getTracks().forEach(track => track.stop())
+    if (capture) capture.port.onmessage = null
+    clearPlayback()
+    tellServer({ event: 'endCall' })
+    deadline = window.setTimeout(() => { if (!disposed) { stop(); callbacks.ended() } }, 30_000)
+  }
+
   void connect().catch((error: unknown) => fail(error instanceof Error ? error.message : 'Could not open the microphone.'))
-  return stop
+  return end
 }

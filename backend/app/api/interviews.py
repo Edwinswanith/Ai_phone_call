@@ -20,6 +20,7 @@ from app.services.resume_extraction import (
 )
 from app.voice.interview import INTERVIEW_CLOSE_GRACE, INTERVIEWER_NAME, MIN_INTERVIEW_SECONDS, InterviewRequest, InterviewState
 from app.voice.session import ConversationRequest
+from app.voice.web_call_options import catalog
 
 router = APIRouter(prefix="/api/interviews", dependencies=[Depends(operator)])
 _resume_slots = BoundedSemaphore(2)
@@ -52,6 +53,8 @@ def config(request: Request):
             for role, topics in settings.sana_roles.items()
         },
         "tts_english_model": settings.sana_tts_english_model,
+        "stt_provider": "Deepgram", "stt_model": settings.deepgram_model, "llm_model": settings.gemini_model,
+        "web_call_options": catalog(settings),
         "default_duration_seconds": min(settings.sana_target_duration_seconds, maximum),
         "minimum_duration_seconds": MIN_INTERVIEW_SECONDS, "maximum_duration_seconds": maximum,
         "resume_file_limit_bytes": RESUME_FILE_BYTES, "resume_text_limit": RESUME_TEXT_LIMIT,

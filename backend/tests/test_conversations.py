@@ -817,6 +817,9 @@ def test_initialization_timeout_keeps_reservation_while_plivo_reports_a_live_cal
     def missing_callbacks(request):
         if request.method == "GET" and request.url.params.get("status") == "live":
             return httpx.Response(200, json={"calls": [CALL_UUID] if live else []})
+        if request.method == "DELETE":
+            # The call was answered, so it is no longer a cancellable request.
+            return httpx.Response(404)
         return provider_response(request)
 
     provider.handler = missing_callbacks
@@ -828,7 +831,8 @@ def test_initialization_timeout_keeps_reservation_while_plivo_reports_a_live_cal
     item = client.get(f"/api/conversations/{session}", headers=HEADERS).json()
     assert item["status"] == "failed" and item["disconnect_reason"] == "no_media_timeout"
     assert len(provider.call_requests()) == 1
-    assert not any(request.method == "DELETE" for request in provider.requests)
+    deletes = {request.url.path for request in provider.requests if request.method == "DELETE"}
+    assert deletes and all("/Request/" in path for path in deletes)
 
 
 def test_history_remains_pending_while_artifacts_are_saved(conversation_client, monkeypatch):

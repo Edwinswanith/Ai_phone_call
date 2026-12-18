@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthorizedRecipients } from '@/components/AuthorizedRecipients'
 import { ResumeInput, type ResumeContactUpdate } from '@/components/ResumeInput'
+import { WebInterviewCall } from '@/components/WebInterviewCall'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -340,6 +341,14 @@ export function InterviewPanel({ liveCallsEnabled }: { liveCallsEnabled: boolean
     canConfirm && !confirmed && 'Review the confirmation before starting the call.',
   ].filter((message): message is string => typeof message === 'string' && message.length > 0)
   const callReady = !dialingBlocker && missingDetails.length === 0
+  const webCallBlockers = [
+    !form.resume_text.trim() && 'Upload a resume or paste the text.',
+    !form.candidate_name.trim() && 'Enter the candidate’s name.',
+    !form.role && 'Select a job role.',
+    !form.job_description.trim() && 'Enter a job description.',
+    invalidPriorities && 'Enter up to 12 priority requirements of 180 characters each.',
+    active && 'A phone interview is using the line.',
+  ].filter((message): message is string => typeof message === 'string' && message.length > 0)
   const callLabel = personalNumber ? 'Start personal test call' : 'Start interview call'
 
   async function submit() {
@@ -535,6 +544,15 @@ export function InterviewPanel({ liveCallsEnabled }: { liveCallsEnabled: boolean
               </div>
             </fieldset>
           </form>
+          <WebInterviewCall application={{ candidate_name: form.candidate_name.trim(), role: form.role,
+            job_description: form.job_description.trim(), resume_text: form.resume_text,
+            priority_requirements: priorities, target_duration_seconds: form.target_duration_seconds }}
+            blockers={webCallBlockers} recordingEnabled={Boolean(config?.recording_enabled)}
+            options={config?.web_call_options ?? null}
+            onSaved={id => {
+              void interviews.history().then(setRows).catch(handleError)
+              setSelected(id)
+            }} />
           {config && <p className="text-sm text-muted-foreground">Arjun’s English voice <code>{config.tts_english_model}</code></p>}
           <details className="text-sm">
             <summary className="cursor-pointer text-muted-foreground">Voice provider diagnostics</summary>

@@ -20,7 +20,8 @@ from app.voice.session import Conversation
 
 logger = logging.getLogger(__name__)
 AUDIO_ARTIFACTS = {"conversation.mp3", "conversation.wav"}
-ARTIFACTS = AUDIO_ARTIFACTS | {"transcript.txt", "transcript.json", "metadata.json"}
+WEB_CALL_AUDIT = "web-call-audit.json"
+ARTIFACTS = AUDIO_ARTIFACTS | {"transcript.txt", "transcript.json", "metadata.json", WEB_CALL_AUDIT}
 INTERVIEW_APPLICATION = "interview-application.json"
 PERSONAL_TEST_TRACE = "personal-test-trace.json"
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -250,6 +251,7 @@ class ConversationStore:
                                   else self.settings.deepgram_tts_english_model),
                 "tamil_model": self.settings.deepgram_tts_tamil_model,
             },
+            **({"voice_options": call.voice_options} if call.voice_options else {}),
             "turn_count": sum(item["speaker"] == "customer" for item in call.transcript),
             "interruptions": call.interruptions, "do_not_call": call.opted_out,
             "recording_source": "Synchronized incoming and transmitted audio. PSTN playback may differ.",

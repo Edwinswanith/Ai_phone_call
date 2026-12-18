@@ -95,9 +95,10 @@ from app.voice.interview import (
     AVAILABILITY_QUALIFICATIONS, AvailabilityWindow, IdentityWindow, InterviewGateReply, InterviewQuestion, InterviewState,
     OPENING_FINAL_GRACE_SECONDS, OPENING_RECOVERY_PLAYBACK_SECONDS, OPENING_RECOVERY_REPLY_SECONDS, OPENING_REPLY_SECONDS,
     SANA_IDENTITY, SANA_OPENING_SOURCES, SANA_PERMISSION, SANA_QUESTION, SANA_SYSTEM_PROMPT, has_topic,
-    analyze_candidate_turn, has_identity_qualification, interview_fact_question, interview_reference, interview_spoken_wording, normalized,
+    IDENTITY_LEAD, IDENTITY_NAME_FRAGMENTS, analyze_candidate_turn, has_identity_qualification, spoken_candidate_name, interview_fact_question, interview_reference, interview_spoken_wording, normalized,
     omit_live_transcription_aside, safe_interview_reply, MODEL_CLOSING, RECRUITING_AFFILIATION,
 )
+from app.voice.identity_review import review_identity
 from app.voice.question_intent import clarification_reply
 from app.voice.session import DEFAULT_GREETINGS, Conversation, now
 
@@ -109,6 +110,7 @@ CONSENT_PROMPT = "recording_consent"
 OPENING_SOURCES = {"opening", CONSENT_PROMPT, SANA_PERMISSION}
 PLAYBACK_ACK_SECONDS = 4
 AVAILABILITY_TAIL_SECONDS = .75
+IDENTITY_EARLY_ANSWER_SECONDS = 1.5
 IDENTITY_PHASE_LIMIT_SECONDS = 45
 AVAILABILITY_PHASE_LIMIT_SECONDS = 60
 OPENING_PROMPT_ID = "opening_prompt_id"
@@ -420,7 +422,7 @@ class DeepgramFluxTTSService(TTSService):
             spoken = omit_live_transcription_aside(spoken)
             if not spoken:
                 return
-        selected = (self._app_settings.sana_tts_english_model if interview
+        selected = ((self.call.voice_options.get("voice") or self._app_settings.sana_tts_english_model) if interview
                     else synthesis_model(self._app_settings, text))
         if selected == self._app_settings.deepgram_tts_tamil_model:
             self.context_voices[context_id] = selected
@@ -499,6 +501,17 @@ class ConversationDeepgramSTT(DeepgramSTTService):
     def streaming_connected(self) -> bool:
         return self._connection is not None
 
+    async def finalize_now(self) -> bool:
+        """Ask Deepgram to finish the words it is holding. The opening gate has no VAD to trigger this."""
+        from deepgram.listen.v1.types import ListenV1Finalize
+
+        if not self._connection:
+            return False
+        self.request_finalize()
+        await self._connection.send_finalize(ListenV1Finalize(type="Finalize"))
+        self._call.count("stt_gate_finalize_requests")
+        return True
+
     def gate_position(self, start: float, end: float) -> dict:
         """Resolve Deepgram sample positions against actual forwarded media, not wall-clock offsets."""
         state = self._call.interview
@@ -541,6 +554,14 @@ class ConversationDeepgramSTT(DeepgramSTTService):
                     and (end_span.availability_tail or end_span.question_heard)
                     and (state.availability_tail_confirmed or (state.gate_played_at is None and state.availability_checkpoint))):
                 evidence["sana_availability_tail"] = True
+            elif identity and clean and identity.tail_confirmed and identity.checkpoint and all(
+                span.question_heard or span.identity_tail
+                or (span.generation == identity.checkpoint[1]
+                    and 0 <= identity.checkpoint[0] - span.received_at <= IDENTITY_EARLY_ANSWER_SECONDS)
+                for span in (start_span, end_span)
+            ):
+                # The candidate answered while their name was still being spoken. push_frame requires an explicit yes.
+                evidence["sana_identity_early"] = True
             else:
                 evidence["sana_gate_discard"] = "before_prompt"
         return evidence
@@ -658,7 +679,10 @@ class ConversationDeepgramSTT(DeepgramSTTService):
                                              else (start, result.duration))
                 frame.metadata["sana_gate_segment"] = (round(span_start, 3), round(span_duration, 3))
                 frame.metadata["sana_gate_word_end"] = word_end
-                frame.metadata.update(self.gate_position(word_start, word_end))
+                position = self.gate_position(word_start, word_end)
+                if position.get("sana_identity_early") and not IDENTITY_LEAD.match(normalized(frame.text)):
+                    position["sana_gate_discard"] = "before_prompt"
+                frame.metadata.update(position)
             if self._preconsent_end or self._pre_disclosure_end or self._sana_pre_prompt_end:
                 words = result.channel.alternatives[0].words if isinstance(result, ListenV1Results) and result.channel and result.channel.alternatives else None
                 speech_start = words[0].start if words else start
@@ -1165,6 +1189,8 @@ class InputMonitor(FrameProcessor):
         self.worker: PipelineWorker | None = None
         self.closing = False
         self.consent_started_at: float | None = None
+        self.identity_review_pending = False
+        self.stt: ConversationDeepgramSTT | None = None
         self.consent_phrase = ""
         self.consent_phrase_started_early = False
         self.control_phrase = ""
@@ -1479,7 +1505,8 @@ class InputMonitor(FrameProcessor):
         if incomplete:
             if state.phase != "availability" or not reply.unsettled_availability_expired(current):
                 return
-        elif not reply.has_complete_text or (reply.last_voice_at is not None and reply.last_voice_at > reply.last_final_at):
+        elif not reply.has_complete_text or (reply.last_voice_at is not None and reply.last_voice_at > reply.last_final_at
+                                             and not reply.settled(current)):
             call.trace_opening("decision_deferred", reason="speech_or_final_segment_pending")
             return
         phrase = reply.text()
@@ -1493,18 +1520,39 @@ class InputMonitor(FrameProcessor):
         if not assessment.statements and assessment.questions:
             decision, reason = assessment.questions[0].kind, assessment.questions[0].reason
         unresolved_interim = reply.has_unresolved_interim_refusal()
-        if decision in {"yes", "granted"} and (reply.heard_qualification or reply.uncertain_finals or unresolved_interim):
+        # A name is often a low-confidence word. The identity check already tolerates a misheard name.
+        uncertain_words = reply.uncertain_finals and state.phase != "identity"
+        if decision in {"yes", "granted"} and (reply.heard_qualification or uncertain_words or unresolved_interim):
             decision, reason = "unclear", "recognition_requires_confirmation"
         if incomplete and decision not in {"no", "unavailable"}:
             decision, reason = "unclear", "unfinalized_availability_segment"
         if recording and decision == "granted" and spoken_decision(phrase) != "granted":
             decision, reason = "unclear", "recording_scope_needs_confirmation"
-        if not silence_fallback and reply.final_word_end and reply.last_audio_at is not None and not reply.silent(
-            current, require_voice=False,
+        if not silence_fallback and reply.final_word_end and reply.last_audio_at is not None and not (
+            reply.silent(current, require_voice=False) or reply.settled(current)
         ):
             call.trace_opening("decision_deferred", reason="awaiting_silence_after_affirmative"
                                if decision in {"yes", "granted"} else "awaiting_opening_reply_silence")
             return
+        if (state.phase == "identity" and decision == "unclear" and reason in IDENTITY_NAME_FRAGMENTS
+                and getattr(getattr(self.manager, "settings", None), "sana_identity_review", False) is True):
+            # The fixed rules could not place this reply. Let the model read it before asking the candidate again.
+            if self.identity_review_pending:
+                return
+            self.identity_review_pending = True
+            try:
+                name = spoken_candidate_name(state.application.candidate_name)
+                verdict = await review_identity(self.manager.settings, getattr(self.manager, "transport", None),
+                                                name, f"Am I speaking with {name}?", phrase)
+            finally:
+                self.identity_review_pending = False
+            call.audit_speech("identity_review", text=phrase[:2000], decision=verdict or "unavailable")
+            call.count(f"sana_identity_review_{verdict or 'unavailable'}")
+            if (state.gate_reply is not reply or reply.text() != phrase or state.phase != "identity"
+                    or self.closing or call.stop.is_set()):
+                return  # The candidate kept talking or the call moved on. A later pass decides.
+            if verdict == "confirmed":
+                decision, reason = "yes", "model_confirmation"
         if observer:
             observer.gate(state.gate_prompt_id, state.phase, "aggregation_finished", stamp=classification_started,
                           attempt=state.gate_attempt)
@@ -1846,6 +1894,12 @@ class InputMonitor(FrameProcessor):
         if self.closing or not state or not state.gating or state.gate_started_at is None:
             return
         reply = state.gate_reply
+        if state.gate_question_heard and self.stt and reply.needs_finalize(current):
+            reply.finalize_requested_end = reply.pending_word_end
+            try:
+                await self.stt.finalize_now()
+            except Exception:  # The provider's own endpoint still arrives without this.
+                self.call.count("stt_gate_finalize_failed")
         if state.phase == "availability" and (window := state.availability_window):
             cutoff = self.opening_reply_cutoff(current)
             assert cutoff is not None
@@ -1856,7 +1910,8 @@ class InputMonitor(FrameProcessor):
                 outcome = ("opening_playback_unconfirmed" if window.heard_at is None else
                            "candidate_confirmation_unclear" if state.gate_unclear_after_retry else "candidate_confirmation_timeout")
                 await self.close_interview(outcome, "I'll let you go for now. Thanks for your time.")
-            elif state.gate_question_heard and reply.silent(current, require_voice=not reply.endpoint_word_end):
+            elif state.gate_question_heard and (reply.settled(current) or reply.silent(
+                    current, require_voice=not (reply.endpoint_word_end or reply.early_answer))):
                 await self.finish_interview_gate(silence_fallback=True)
             elif state.gate_question_heard and reply.unsettled_availability_expired(current):
                 await self.finish_interview_gate(silence_fallback=True, incomplete=True)
@@ -1874,7 +1929,8 @@ class InputMonitor(FrameProcessor):
                 await self.play_interview_gate(clarification=True)
             return
         deadline = self.opening_reply_cutoff(current)
-        if (state.gate_question_heard and reply.silent(current, require_voice=not reply.endpoint_word_end)
+        if (state.gate_question_heard and (reply.settled(current) or reply.silent(
+                    current, require_voice=not (reply.endpoint_word_end or reply.early_answer)))
                  and (deadline is None or current < deadline)):
             await self.finish_interview_gate(silence_fallback=True)
             return
@@ -2391,6 +2447,7 @@ class InputMonitor(FrameProcessor):
                             best = frame.result.channel.alternatives[0]
                             source = "result" if best.confidence is not None and best.confidence < .65 else "word"
                             call.count(f"sana_{interview.phase}_low_confidence_{source}")
+                        reply.early_answer |= bool(frame.metadata.get("sana_identity_early"))
                         reply.add_final(position, word_end, text, time.monotonic(),
                                         merge_cumulative=interview.gating, low_confidence=low_confidence,
                                         adverse_final=(lambda previous: self.adverse_availability(interview, previous))
@@ -2907,16 +2964,27 @@ def build_stt(settings: Settings, call: Conversation) -> ConversationDeepgramSTT
         terms = technical_keyterms("\n".join(entry.requirement for entry in call.interview.requirements),
                                    interview_reference(application.job_description),
                                    interview_reference(application.resume_text))
+    if call.interview and settings.sana_name_keyterm:
+        # Opt-in: the candidate's name helps the recognizer hear the identity reply.
+        names = tuple(part for part in spoken_candidate_name(call.interview.application.candidate_name).split()
+                      if len(part) >= 3)
+        terms = tuple(dict.fromkeys((*names, *terms)))
     stt_options = recognition.provider_options(settings, interview_terms=terms)
     if call.interview:
         call.recognition["interview_keyterms_count"] = len(terms) if settings.deepgram_model.startswith("nova-3") else 0
-    return ConversationDeepgramSTT(
-        call,
+    service = dict(
         api_key=settings.deepgram_api_key.get_secret_value(), base_url=settings.deepgram_ws_url.removesuffix("/v1/listen"),
         sample_rate=RATE, mip_opt_out=True, ttfs_p99_latency=1.0,
         measure_audio=settings.stt_audio_diagnostics_enabled,
         settings=DeepgramSTTService.Settings(**stt_options),
     )
+    choice = call.voice_options.get("stt", "deepgram")
+    if choice != "deepgram":
+        from app.voice.bridge_stt import build_bridge_stt
+
+        call.recognition["provider"] = choice
+        return build_bridge_stt(settings, call, choice, service)
+    return ConversationDeepgramSTT(call, **service)
 
 
 def build_services(settings: Settings, call: Conversation, speech: FluxSpeech):
@@ -2926,10 +2994,13 @@ def build_services(settings: Settings, call: Conversation, speech: FluxSpeech):
 def build_gemini(settings: Settings, call: Conversation) -> ConversationGemini:
     assert settings.gemini_api_key
     level, source = settings.gemini_thinking()
+    model = call.voice_options.get("llm_model") or settings.gemini_model
+    if model != settings.gemini_model:
+        source = "pipecat_default"  # The configured thinking level belongs to the configured model.
     thinking = None
     if source == "configured":
         thinking = GoogleThinkingConfig(thinking_level=level)
-    elif source != "provider_default" and settings.gemini_model.startswith("gemini-2.5-"):
+    elif source != "provider_default" and model.startswith("gemini-2.5-"):
         thinking = GoogleThinkingConfig(thinking_budget=0)
     instruction = (SANA_SYSTEM_PROMPT if call.interview else
                    system_instruction(call.request, opening_context=settings.cascade_opening_context_enabled))
@@ -2938,7 +3009,7 @@ def build_gemini(settings: Settings, call: Conversation) -> ConversationGemini:
         call, settings.provider_timeout_seconds, opening_context=settings.cascade_opening_context_enabled,
         api_key=settings.gemini_api_key.get_secret_value(),
         settings=GoogleLLMService.Settings(
-            model=settings.gemini_model, system_instruction=instruction, temperature=settings.gemini_temperature,
+            model=model, system_instruction=instruction, temperature=settings.gemini_temperature,
             max_tokens=settings.gemini_max_output_tokens, use_provider_thinking_default=source == "provider_default",
             **({"thinking": thinking} if thinking else {}),
         ),
@@ -2985,6 +3056,7 @@ async def run_pipeline(websocket: WebSocket, manager: Conversations, call: Conve
     output_monitor = OutputMonitor(call, serializer, ws, input_monitor, backlog)
     async with FluxSpeech(settings, count=call.count) as speech:
         stt, llm, tts = build_services(settings, call, speech)
+        input_monitor.stt = stt
         if isinstance(tts, DeepgramFluxTTSService):
             tts.backlog = backlog
             tts.playout = ws
