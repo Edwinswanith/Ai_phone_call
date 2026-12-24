@@ -19,6 +19,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api/voice-lab/sana/microphone': { target: backend, changeOrigin: false, ws: true },
+      '/api/mira/simulation/voice': { target: backend, changeOrigin: false, ws: true },
       '/api': { target: backend, changeOrigin: false },
     },
   },

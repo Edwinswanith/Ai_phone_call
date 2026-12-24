@@ -1,0 +1,27 @@
+{
+	admin off
+}
+
+http://:8081 {
+	bind 127.0.0.1
+
+	@mira_callbacks {
+		method POST
+		path_regexp mira_callback ^/api/telephony/plivo/mira/((answer|hangup)|(continue|dial-result)/[0-9a-f]{32})$
+	}
+	@mira_stream {
+		method GET
+		header Upgrade websocket
+		path_regexp mira_ws ^/ws/telephony/plivo/mira/[0-9a-f]{32}$
+	}
+
+	handle @mira_callbacks {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle @mira_stream {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		respond 404
+	}
+}

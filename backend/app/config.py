@@ -72,6 +72,19 @@ class Settings(BaseSettings):
     deepgram_model: str = "nova-3"
     deepgram_ws_url: str = f"{DEEPGRAM_INDIA_WS}/v1/listen"
     deepgram_tts_english_model: str = "flux-meena-en"
+    mira_live_providers_enabled: bool = False
+    mira_inbound_enabled: bool = False
+    mira_inbound_routing_approved: bool = False
+    mira_inbound_number: str = ""
+    mira_public_base_url: str = ""
+    mira_public_ws_url: str = ""
+    mira_reception_number: str = ""
+    mira_inbound_database: str = ""
+    mira_inbound_mongodb_uri: SecretStr | None = None
+    mira_inbound_seconds: int = Field(default=480, ge=30, le=600)
+    mira_hospital_name: str = Field(default="Mira Hospital", max_length=80)
+    mira_voice: Literal["flux-priya-en", "flux-meena-en"] = "flux-priya-en"
+    mira_recording_enabled: bool = False
     deepgram_tts_tamil_model: str = "flux-kavya-ta"
     stt_default_profile: RecognitionProfile = "tanglish"
     stt_default_vocabulary: VocabularyGroup = "none"
@@ -106,6 +119,8 @@ class Settings(BaseSettings):
     recording_enabled: bool = False
     transcript_retention_enabled: bool = False
     recordings_dir: Path = BACKEND_DIR / "recordings"
+    mira_mongodb_uri: SecretStr | None = None
+    mira_mongodb_database: str = Field(default="mira_hospital_demo", min_length=1)
     recording_retention_days: int = Field(default=7, ge=1, le=365)
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"
@@ -131,6 +146,7 @@ class Settings(BaseSettings):
         "plivo_auth_token",
         "deepgram_api_key",
         "gemini_api_key",
+        "mira_inbound_mongodb_uri",
         "elevenlabs_api_key",
         "conversation_operator_token",
         mode="before",

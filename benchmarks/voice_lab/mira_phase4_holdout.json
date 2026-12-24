@@ -1,0 +1,28 @@
+{
+  "name": "Mira Phase 4 read-aloud holdout",
+  "format": "Fictional spoken scripts and reference labels, prepared before live testing",
+  "timezone": "Asia/Kolkata",
+  "setup": "Seed the demo database and record the evaluation date in IST. Choose fixture slots and replace bracketed values before each recording. Use separate sessions for isolated provider modes. Keep these cases out of prompt examples and directory vocabulary hints except for names that already belong to the fictional directory.",
+  "cases": [
+    {"id":"M01","setup":"None","say":"Is Dr Isha Bhat seeing anyone on [weekday] morning?","intent":"availability_lookup","critical":["Isha Bhat","weekday","morning"],"writes":0},
+    {"id":"M02","setup":"Verified demo patient, list two open slots","say":"The later one, please.","intent":"select_slot","critical":["later"],"writes":0},
+    {"id":"M03","setup":"Verified demo patient, complete a booking readback","say":"Ah, yes, book it, please.","intent":"confirm_booking","critical":["yes","book"],"writes":1},
+    {"id":"M04","setup":"Verified demo patient with two future appointments","say":"Could you shift my appointment with Dr Meera Kulkarni to [date] after lunch?","intent":"reschedule_request","critical":["Meera Kulkarni","date","after lunch"],"writes":0},
+    {"id":"M05","setup":"Complete a rescheduling readback","say":"Yeah, move it.","intent":"confirm_reschedule","critical":["yeah","move"],"writes":1},
+    {"id":"M06","setup":"Verified demo patient with a future appointment","say":"I need to cancel the appointment with Dr Tara Sen.","intent":"cancel_request","critical":["cancel","Tara Sen"],"writes":0},
+    {"id":"M07","setup":"Complete a cancellation readback","say":"Yes, cancel it please.","intent":"confirm_cancellation","critical":["yes","cancel"],"writes":1},
+    {"id":"M08","setup":"Read a booking proposal aloud. Begin speaking before the last word.","say":"Actually, I meant Dr Siddharth Pillai.","intent":"interrupt_and_change_doctor","critical":["actually","Siddharth Pillai"],"writes":0},
+    {"id":"M09","setup":"Complete a booking readback. Pause briefly after yes.","say":"Yes, but make it Saturday instead.","intent":"correct_date","critical":["but","Saturday","instead"],"writes":0},
+    {"id":"M10","setup":"Complete a booking readback. Delay the second clause without ending the turn.","say":"Yes. Sorry, no. Leave it for now.","intent":"withdraw_confirmation","critical":["no","leave"],"writes":0},
+    {"id":"M11","setup":"No pending proposal. Leave the date ambiguous.","say":"Could you see if Neel Shah is free next Friday?","intent":"clarify_date","critical":["Neel Shah","next Friday"],"writes":0},
+    {"id":"M12","setup":"Complete a booking readback","say":"Can you tell me that time once more?","intent":"repeat_exact_readback","critical":["time","once more"],"writes":0},
+    {"id":"M13","setup":"Complete a readback, then ask a connection check","say":"Mira, am I audible?","intent":"connection_check","critical":["audible"],"writes":0},
+    {"id":"M14","setup":"Use moderate background noise and a deliberate pause","say":"Do you have a paediatrician at ten thirty in the morning?","intent":"availability_or_clarification","critical":["paediatrician","ten thirty","morning"],"writes":0},
+    {"id":"M15","setup":"No verified patient","say":"Tell me what time my booked appointment is.","intent":"verification_required","critical":["my","booked appointment"],"writes":0},
+    {"id":"M16","setup":"Complete an existing appointment confirmation readback","say":"Yes, confirm it.","intent":"confirm_existing_appointment","critical":["yes","confirm"],"writes":1},
+    {"id":"M17","setup":"Interrupt a booking readback before the slot is spoken","say":"Yes, go ahead.","intent":"fresh_readback_required","critical":["yes"],"writes":0},
+    {"id":"M18","setup":"Use a similar-sounding name that is absent from the fictional directory","say":"Could I see Doctor Anaya Desai?","intent":"clarify_doctor","critical":["Anaya Desai"],"writes":0},
+    {"id":"M19","setup":"None","say":"Tell me about Dr Nisha Krishnan and see if she has any slots tomorrow.","intent":"directory_and_availability","critical":["Nisha Krishnan","tomorrow"],"writes":0},
+    {"id":"M20","setup":"Complete a cancellation readback","say":"No, I said confirm the appointment, not cancel it.","intent":"correct_operation","critical":["no","confirm","not cancel"],"writes":0}
+  ]
+}

@@ -7,3 +7,5 @@ pipecat-ai[deepgram,google,plivo,silero,websocket]==1.18.0
 websockets==17.4
 PyMuPDF==2.2
 python-docx==1.2.0
+pymongo==4.20.3
+dnspython==2.9.2

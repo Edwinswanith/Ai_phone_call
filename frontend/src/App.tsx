@@ -4,6 +4,7 @@ import { AppHeader } from '@/components/AppHeader'
 import { CallStatusPanel, type CallState } from '@/components/CallStatusPanel'
 import { ConversationPanel } from '@/components/ConversationPanel'
 import { InterviewPanel } from '@/components/InterviewPanel'
+import { MiraPanel } from '@/components/MiraPanel'
 import { VoiceLab } from '@/components/VoiceLab'
 import { ExecutionLog, type LogEntry } from '@/components/ExecutionLog'
 import { ProviderCards } from '@/components/ProviderCards'
@@ -18,6 +19,12 @@ let logSeq = 0
 const openVoiceLab = new URLSearchParams(window.location.search).get('view') === 'voice-lab'
 
 export default function App() {
+  const view = new URLSearchParams(window.location.search).get('view')
+  if (view === 'mira' || view === 'mira-voice') return <MiraPanel voiceMode={view === 'mira-voice'} />
+  return <VoiceDashboard />
+}
+
+function VoiceDashboard() {
   const [status, setStatus] = useState<StatusResponse | null>(null)
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
   const [verifying, setVerifying] = useState(false)
@@ -195,6 +202,7 @@ export default function App() {
           <Button variant={mode === 'lab' ? 'default' : 'outline'} aria-pressed={mode === 'lab'} onClick={() => setMode('lab')}>
             Voice AI Lab
           </Button>
+          <Button variant="outline" asChild><a href="/?view=mira">Mira Hospital</a></Button>
         </div>
 
         <div hidden={mode !== 'basic'}>

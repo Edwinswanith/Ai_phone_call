@@ -12,7 +12,7 @@ from app.config import Settings
 
 def signature_valid(
     connection: HTTPConnection, settings: Settings, method: str, path: str,
-    fields: dict[str, str] | None = None,
+    fields: dict[str, str] | None = None, *, public_origin: str | None = None,
 ) -> bool:
     from plivo.utils.signature_v3 import validate_v3_signature
 
@@ -22,7 +22,9 @@ def signature_valid(
         return False
     if connection.scope["query_string"]:
         return False
-    origin = settings.public_ws_url if method == "GET" else settings.public_base_url
+    origin = public_origin if public_origin is not None else (
+        settings.public_ws_url if method == "GET" else settings.public_base_url
+    )
     if not origin:
         return False
     try:
@@ -34,7 +36,8 @@ def signature_valid(
         return False
 
 
-async def callback_fields(request: Request, settings: Settings, path: str) -> dict[str, str]:
+async def callback_fields(request: Request, settings: Settings, path: str, *,
+                          public_origin: str | None = None) -> dict[str, str]:
     if request.headers.get("content-type", "").split(";")[0].lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Use URL-encoded Plivo callback fields.")
     body = bytearray()
@@ -47,6 +50,8 @@ async def callback_fields(request: Request, settings: Settings, path: str) -> di
     except (UnicodeError, ValueError) as exc:
         raise HTTPException(400, "Invalid callback fields.") from exc
     fields = dict(pairs)
-    if len(fields) != len(pairs) or not signature_valid(request, settings, "POST", path, fields):
+    if len(fields) != len(pairs) or not signature_valid(
+        request, settings, "POST", path, fields, public_origin=public_origin,
+    ):
         raise HTTPException(403, "Invalid provider signature.")
     return fields
