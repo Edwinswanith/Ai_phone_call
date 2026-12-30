@@ -27,6 +27,14 @@ URL = "wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input"
 FIRST_AUDIO_SECONDS = 2.5  # It usually needs 0.2 seconds. The caller must not wait for a voice that is down.
 KEEP_ALIVE_SECONDS = 8  # The provider closes a connection after 20 quiet seconds.
 _NOTE = re.compile(r"[{\[]([^{}\[\]]*)[}\]]")
+_BRACKET = re.compile(r"[{}\[\]]")
+_FACT = re.compile(r"\b\d{1,2}(?::\d\d)? ?[ap]\.?m\b|\b\d{1,2}:\d\d\b|\bdr\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)  # "Is [9:30 AM] okay?" has words in brackets.
+_HIDDEN = {code: " " for code in range(32)} | {127: " ", 0x200B: None, 0xFEFF: None}  # Characters that nobody can see or say.
+_ENDS = (".", "?", "!", "\u0964")
+_GONE = "\x01"  # Where a note was, until the marks around it are tidy.
+_AROUND = re.compile(rf"(?: ?{_GONE})+ ?")
+_LEFT_ALONE = re.compile(rf"(?:^|(?<=[.?!])){_GONE}[ .,;:!?\u2026\u2013\u2014-]+")
+_BEFORE_MARK = re.compile(rf"{_GONE}(?=[.,;:!?])")
 
 
 def feeling_note(value: str | None) -> str:
@@ -36,9 +44,27 @@ def feeling_note(value: str | None) -> str:
 
 
 def split_notes(text: str) -> tuple[str, str]:
-    """The words without any notes in brackets, and the first note. Brackets must never be spoken."""
-    first = _NOTE.search(text)
-    return " ".join(_NOTE.sub(" ", text).split()), feeling_note(first[1]) if first else ""
+    """The words to speak without any notes in brackets, and the first note. This alone decides whether a reply can be spoken: no words, no speech."""
+    words, note = " ".join(text.translate(_HIDDEN).split()), ""
+    if _BRACKET.search(words):
+        for _ in range(4):  # A note inside a note is still a note. Deeper than that, nobody knows what was meant.
+            pairs = _NOTE.findall(words)
+            if not pairs:
+                break
+            note = note or next(filter(None, map(feeling_note, pairs)), "")
+            words = _NOTE.sub(lambda match: match[1] if _FACT.search(match[1]) else _GONE, words)
+        words = _AROUND.sub(_GONE, words)
+        words = _LEFT_ALONE.sub(" ", words)  # "[softly] ... When did it start?"
+        words = " ".join(_BEFORE_MARK.sub("", words).replace(_GONE, " ").split())
+        if match := re.search(r"[\[{]", words):  # It never closes, so only whole sentences before it are safe.
+            head, tail = words[:match.start()].rstrip(), words[match.end():]
+            words = head if head.endswith(_ENDS) and (feeling_note(tail) or not tail.strip()) else ""
+        if match := re.search(r"[\]}]", words):
+            head, tail = words[:match.start()].rstrip(), words[match.end():].strip()
+            words = tail if head.islower() and feeling_note(head) else head if head.endswith(_ENDS) and not tail else ""
+        if _BRACKET.search(words):
+            words = ""
+    return words if any(map(str.isalnum, words)) else "", note
 
 
 class ExpressiveSpeech:

@@ -52,9 +52,9 @@ class Call:
     """One call through the real engine, voice session and Plivo media code of this version."""
 
     def __init__(self, tools, name):
-        from cases import CASES, REPAIRS
+        from cases import CASES, EDGES, REPAIRS
         self.t, self.name = tools, name
-        self.script, self.setup, self.check = (CASES | REPAIRS)[name]
+        self.script, self.setup, self.check = (CASES | REPAIRS | EDGES)[name]
         self.turns, self.model_input, self.proposed, self.heard, self.told = [], [], [], [], []
 
     async def generate(self, contents, config):
@@ -351,19 +351,20 @@ def percentile(values, share):
 
 
 def main() -> None:
-    from cases import CASES, REPAIRS, TIMED
+    from cases import CASES, EDGES, REPAIRS, TIMED
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--worker"), options.add_argument("--baseline", default="HEAD"), options.add_argument("--candidate", default=str(BACKEND))
     options.add_argument("--latency", type=int, default=0), options.add_argument("--sheet"), options.add_argument("--json"), options.add_argument("--only", nargs="*")
     options.add_argument("--real-model", action="store_true"), options.add_argument("--run-approved", action="store_true")
     options.add_argument("--repairs", action="store_true", help="the calls for the seven corrections of 30 December 2026, instead of the usual ones")
+    options.add_argument("--edge-cases", action="store_true", help="the calls for the three corrections after those seven")
     options.add_argument("--most", type=int, default=0, help="the most real requests for each version")
     options = options.parse_args()
     if options.worker:
         return worker(options.worker, options.most)
-    names, most = options.only or list(REPAIRS if options.repairs else CASES), 0
+    names, most = options.only or list(EDGES if options.edge_cases else REPAIRS if options.repairs else CASES), 0
     if options.real_model:
-        most = options.most or 2 * sum(len((CASES | REPAIRS)[name][0]) for name in names)
+        most = options.most or 2 * sum(len((CASES | REPAIRS | EDGES)[name][0]) for name in names)
         print(f"Real Gemini: at most {most} requests for each of 2 versions, about {2 * most * RUPEES_PER_REQUEST:.0f} rupees at most.")
         if not options.run_approved:
             return print("Nothing was sent. Add --run-approved once the owner has agreed to this amount.")
@@ -375,7 +376,7 @@ def main() -> None:
             results = {name: (old.ask(name), new.ask(name)) for name in names}
             show(results, old.about, new.about)
             if options.latency:
-                timing = latency(old, new, options.only or (list(REPAIRS) if options.repairs else TIMED), options.latency)
+                timing = latency(old, new, options.only or (list(EDGES) if options.edge_cases else list(REPAIRS) if options.repairs else TIMED), options.latency)
             if options.sheet:
                 sheet(results, Path(options.sheet))
             if options.json:
