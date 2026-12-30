@@ -45,10 +45,10 @@ def test_local_organization_is_used_in_dialogue_context_and_reports(organization
     state = call.interview
     assert state.organization == call.request.company_name == organization
     reply = state.gate_prompt(clarification=True, introduce_sana=True)
-    assert f"a virtual recruiter for a fictional interview at {organization}" in reply
+    assert f"This is Arjun. I'm calling for a practice interview at {organization}." in reply
     state.phase = "availability"
     introduction = state.gate_prompt()
-    assert introduction.startswith("I'm Arjun, a virtual recruiter. This is a practice interview")
+    assert introduction.startswith("I'm Arjun. This is a practice interview")
     assert f"a fictional Backend Developer position at {organization}." in introduction
     assert "live transcription" not in introduction
     context = json.loads(state.context(0))

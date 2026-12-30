@@ -24,7 +24,7 @@ class CallRepository:
     Tool events are an audit trail, so they are written together when the call ends.
     """
 
-    READS = {"directory", "doctor", "catalog", "slots", "open_slots", "known_caller", "needs_doctor", "phone_profile",
+    READS = {"unknown_number", "directory", "doctor", "catalog", "slots", "open_slots", "known_caller", "needs_doctor", "phone_profile",
              "appointments", "history", "clock"}
 
     def __init__(self, repo: "MiraPhoneRepository"):
@@ -149,8 +149,15 @@ class MiraPhoneRepository(MongoMiraRepository):
     def known_caller(self, owner: str, identifier: str) -> str | None:
         """The saved name for this number, or None when nobody or several people use it."""
         with self._transaction() as db:
-            people = self._people(db, self._session(db, owner, identifier))
+            # A patient that someone else booked for isn't the person who calls from this number.
+            people = [row for row in self._people(db, self._session(db, owner, identifier)) if not row.get("booked_by_other")]
             return people[0]["name"] if len(people) == 1 else None
+
+    def unknown_number(self, owner: str, identifier: str) -> bool:
+        """No patient is saved under the number that is calling, so there is no visit to look up."""
+        with self._transaction() as db:
+            session = self._session(db, owner, identifier)
+            return bool(session.get("caller_number")) and not self._people(db, session)
 
     def needs_doctor(self, owner: str, identifier: str, name: str, *, greeted: bool) -> bool:
         """A one-word name proves nothing if Mira already said it, or if several people share the phone."""
@@ -160,8 +167,12 @@ class MiraPhoneRepository(MongoMiraRepository):
         with self._transaction() as db:
             people = self._people(db, self._session(db, owner, identifier))
             matches = [row["id"] for row in people if phone_name_key(row["name"]) == key]
-            return bool(matches and (greeted or len(people) > 1)
-                        and db.rows("appointments", {"patient_id": {"$in": matches}}))
+            if not matches or not (greeted or len(people) > 1):
+                return False
+            # A visit booked on this very call is no secret from the caller. Any other visit still is.
+            made_now = {row["result"]["appointment"]["id"] for row in db.rows("proposals", {"session_id": identifier, "operation": "book"})
+                        if row.get("result")}
+            return any(row["id"] not in made_now for row in db.rows("appointments", {"patient_id": {"$in": matches}}))
 
     def _names_own_doctor(self, db: Documents, patient_id: str, spoken: str) -> bool:
         def words(name: str) -> set[str]:
@@ -173,15 +184,24 @@ class MiraPhoneRepository(MongoMiraRepository):
         slots = [self._slot(db, row["slot_id"]) for row in db.rows("appointments", {"patient_id": patient_id})]
         return bool(said) and any(said <= doctors[slot["doctor_id"]] for slot in slots)
 
+    def _has_visit_at(self, db: Documents, patient_id: str, moments: set[str]) -> bool:
+        return any(self._slot(db, row["slot_id"])["starts_at"][:16] in moments
+                   for row in db.rows("appointments", {"patient_id": patient_id}) if row["status"] in {"booked", "confirmed"})
+
     def save_contact(self, identifier: str, call_uuid: str, name: str) -> None:
         """Remember a first-time caller who gave a name but did not book."""
         with self._atomic(write=True) as db:
             session = self._phone(db, call_uuid, identifier)
-            if session and session.get("caller_number") and not self._people(db, session):
+            people = self._people(db, session) if session else []
+            if same := next((row for row in people if row.get("booked_by_other") and phone_name_key(row["name"]) == phone_name_key(name)), None):
+                db.update("patients", {"id": same["id"]}, booked_by_other=False)  # The patient has now called in person.
+            elif session and session.get("caller_number") and all(row.get("booked_by_other") for row in people):
                 db.add("patients", {"id": "P" + uuid4().hex[:12].upper(), "name": name,
                                     "phone_number": session["caller_number"]})
 
-    def verify_phone(self, owner: str, identifier: str, name: str, doctor: str | None = None) -> bool:
+    def verify_phone(self, owner: str, identifier: str, name: str, doctor: str | None = None,
+                     moments: set[str] | None = None) -> bool:
+        """Besides the name, a second proof may be asked: the doctor, or the exact day and time ("2026-12-28T11:30")."""
         with self._transaction(write=True) as db:
             session = self._session(db, owner, identifier)
             if not (caller := session.get("caller_number")):
@@ -194,6 +214,8 @@ class MiraPhoneRepository(MongoMiraRepository):
             rows = db.rows("appointments", {"$or": [{"phone_number": caller}, {"patient_id": {"$in": patient_ids}}]})
             matches.update(row["patient_id"] for row in rows if self._can_access_appointment(db, context, row))
             if len(matches) != 1 or (doctor is not None and not self._names_own_doctor(db, next(iter(matches)), doctor)):
+                return False
+            if moments is not None and not self._has_visit_at(db, next(iter(matches)), moments):
                 return False
             db.update("sessions", {"id": identifier}, verified_patient=next(iter(matches)), verified_phone_name=key)
             self._record(db, identifier, "verify_patient", "verified")
@@ -218,7 +240,8 @@ class MiraPhoneRepository(MongoMiraRepository):
             return {"name": name, "phone_ending": session["caller_number"][-4:]}
 
     def prepare_phone_booking(self, owner: str, identifier: str, slot_id: str, name: str,
-                              callback: str | None, *, spoken_name: str | None = None) -> Document:
+                              callback: str | None, *, spoken_name: str | None = None,
+                              for_other: bool = False, visit: Document | None = None) -> Document:
         with self._transaction(write=True) as db:
             now, session = self.clock(), self._session(db, owner, identifier)
             phone = session.get("caller_number") or callback
@@ -231,7 +254,8 @@ class MiraPhoneRepository(MongoMiraRepository):
             self._require_available(db, slot, now)
             if not session.get("caller_number"):
                 db.update("sessions", {"id": identifier}, callback_number=phone)
-            contact = {"name": name, "phone_number": phone, "spoken_name": spoken_name or name}
+            contact = {"name": name, "phone_number": phone, "spoken_name": spoken_name or name,
+                       "for_other": for_other, "visit": visit}
             people, said = self._people(db, session), phone_name_key(name).split()
             if said not in [phone_name_key(row["name"]).split() for row in people]:
                 # "John" and "John Smith" on one phone are the same patient, so update that record.
@@ -256,6 +280,14 @@ class MiraPhoneRepository(MongoMiraRepository):
             readback = result["readback"]
             result["readback"] = f"For {name}, {readback[0].lower()}{readback[1:]}"
         return result
+
+    def save_visit_note(self, owner: str, session_id: str, appointment_id: int, visit: Document) -> None:
+        """Replace the note of a visit that was booked on this same call. Nothing else about the appointment changes."""
+        with self._transaction(write=True) as db:
+            self._session(db, owner, session_id)
+            if any((row.get("result") or {}).get("appointment", {}).get("id") == appointment_id
+                   for row in db.rows("proposals", {"session_id": session_id, "operation": "book"})):
+                db.update("appointments", {"id": appointment_id}, visit=visit)
 
     def booking_announced(self, identifier: str, call_uuid: str) -> None:
         with self._atomic(write=True) as db:
@@ -294,12 +326,12 @@ class MiraPhoneRepository(MongoMiraRepository):
                 db.add("tool_events", {"id": db.next_id("tool_events"), "session_id": identifier, "tool": tool,
                                        "outcome": outcome, "happened_at": happened_at})
 
-    def end_media(self, identifier: str, call_uuid: str) -> None:
+    def end_media(self, identifier: str, call_uuid: str, *, goodbye: bool = False) -> None:
         with self._atomic(write=True) as db:
             row = self._phone(db, call_uuid, identifier)
             if row and row.get("closed_at") is None:
                 self._revoke(db, identifier, self.clock())
-                db.update("sessions", {"id": identifier}, media_ended=True)
+                db.update("sessions", {"id": identifier}, media_ended=True, **({"said_goodbye": True} if goodbye else {}))
 
     def continue_call(self, identifier: str, call_uuid: str, select_destination: Callable[[], str | None]
                       ) -> Document | None:
@@ -311,6 +343,8 @@ class MiraPhoneRepository(MongoMiraRepository):
                 return row
             if row.get("phone_booking_completed") and row.get("handoff_reason") != "emergency":
                 return row
+            if row.get("said_goodbye") and not row.get("handoff_reason"):
+                return None  # The call is simply over. Nobody needs a transfer or a callback.
             if (not row["stream_claimed"] or row.get("media_ended")) and not row.get("handoff_reason"):
                 row["handoff_reason"] = "provider_unavailable"
                 db.update("sessions", {"id": identifier}, handoff_reason=row["handoff_reason"])

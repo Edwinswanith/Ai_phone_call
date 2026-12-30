@@ -180,6 +180,7 @@ def prepare_caller_turn(
 ) -> LLMContext:
     if interview := call.interview:
         started = time.perf_counter_ns()
+        elapsed = interview.elapsed(time.monotonic(), call.started_monotonic)
         text = current_message.get("content")
         pending_question = False
         pending_correction = False
@@ -248,7 +249,7 @@ def prepare_caller_turn(
                     for identifier, candidate_question in routed.items():
                         requested, _ = split_recruitment_request(candidate_question)
                         if fact := interview_fact_question(candidate_question):
-                            addressed[identifier] = interview.opening_answer(fact)
+                            addressed[identifier] = interview.opening_answer(fact, elapsed=elapsed)
                         elif requested == "process":
                             addressed[identifier] = verified_process_reply(candidate_question)
                         elif requested == "stage":
@@ -291,7 +292,7 @@ def prepare_caller_turn(
                         "answer_finished": "Thanks. Could you briefly confirm the main point of your answer?",
                     }[analysis.operation]
                 elif fact := interview_fact_question(text):
-                    turn.application_reply = interview.opening_answer(fact)
+                    turn.application_reply = interview.opening_answer(fact, elapsed=elapsed)
                     turn.input_intent = "candidate_question"
                 elif analysis.clarification:
                     turn.input_intent = "technical_clarification"
@@ -312,7 +313,7 @@ def prepare_caller_turn(
             # A requested playback does not need a Gemini prompt or a planner snapshot.
             return context
         pending_question = pending_question or bool(interview.pending_questions)
-        evidence = interview.context(interview.elapsed(time.monotonic(), call.started_monotonic),
+        evidence = interview.context(elapsed,
                                      question_pending=pending_question, correction_pending=pending_correction, reply_scope=scope,
                                      latest_statements=statements, unresolved_request=unresolved_request,
                                      acknowledge_completed_answer=acknowledge_completed_answer)

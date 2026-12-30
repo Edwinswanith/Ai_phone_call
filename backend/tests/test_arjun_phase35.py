@@ -225,8 +225,9 @@ def test_transcription_aside_is_removed_before_deepak_synthesis(monkeypatch):
         assert interview_spoken_wording(f"Your speech is transcribed live. {notice}") == notice
         assert not [chunk async for chunk in tts.run_tts(aside, "aside")]
         assert [chunk async for chunk in tts.run_tts(f"{aside} {notice}", "notice")]
+        assert [chunk async for chunk in tts.run_tts(f"I'm your virtual recruiter. {notice}", "role")]
         assert [chunk async for chunk in tts.run_tts(question, "question")]
-        assert captured == [("flux-deepak-en", notice), ("flux-deepak-en", question)]
+        assert captured == [("flux-deepak-en", notice), ("flux-deepak-en", notice), ("flux-deepak-en", question)]
 
     asyncio.run(check())
 
@@ -284,7 +285,7 @@ def test_authorized_live_opening_and_recording_wording_at_deepak_adapter(monkeyp
         assert capture[-1][1].endswith("Am I speaking with Robin Test?")
         state.identity, state.phase = "confirmed_by_caller", "availability"
         await monitor.play_interview_gate()
-        assert capture[-1][1] == ("Hi, I'm Arjun, a virtual recruiter calling regarding your application for the "
+        assert capture[-1][1] == ("Hi, I'm Arjun. I'm calling about your application for the "
                                   "A I/ML Engineer position at Example Systems. "
                                   "Do you have about 10 minutes to chat?")
         state.introduction_played = True

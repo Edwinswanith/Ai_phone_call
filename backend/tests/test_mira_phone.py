@@ -21,6 +21,7 @@ from app.services.mira_appointments import MiraError, SqliteMiraRepository
 from app.services.mira_conversation import ProposalRef
 from app.services.mira_gemini import function_reply
 from app.services.mira_phone_store import MiraPhoneRepository
+from app.services.mira_transfer_settings import validate_number
 from app.voice.mira_phone_identity import PhoneGemini
 from app.voice.mira_providers import MiraProviderError
 from app.voice.mira_voice import MiraVoiceSession, VoiceEvent
@@ -210,6 +211,15 @@ def _operator_dashboard(client):
     return headers
 
 
+@pytest.mark.parametrize("typed, saved", [
+    ("9876543210", "+919876543210"), ("98765 43210", "+919876543210"), ("09876543210", "+919876543210"),
+    ("919876543210", "+919876543210"), ("+91 98765-43210", "+919876543210"), ("0091 9876543210", "+919876543210"),
+    ("9198765432", "+919198765432"), ("022 12345678", "+912212345678"), (None, None),
+])
+def test_the_country_code_is_added_once(typed, saved):
+    assert validate_number(typed) == saved
+
+
 def test_transfer_setting_auth_seed_versions_null_and_audit(phone):
     client, _, docs, settings = phone
     settings.mira_inbound_enabled = False
@@ -221,11 +231,13 @@ def test_transfer_setting_auth_seed_versions_null_and_audit(phone):
     assert client.put(TRANSFER, headers={"Origin": ORIGIN}, json={"number": None, "version": 0}).status_code == 403
     assert client.put(TRANSFER, headers=headers | {"Origin": "https://other.example"},
                       json={"number": None, "version": 0}).status_code == 403
-    for number in ["9876543210", "+441234567890", "+910123456789", 919876543210]:
+    for number in ["987654321", "98765432101", "0123456789", "+91+919876543210", "+919198765432100", "98765abcde", "",
+                   "+441234567890", "+910123456789", 919876543210]:
         result = client.put(TRANSFER, headers=headers, json={"number": number, "version": 0})
         assert result.status_code == 422 and result.json()["detail"]["code"] == "invalid_number"
-    loop = client.put(TRANSFER, headers=headers, json={"number": NUMBER, "version": 0})
-    assert loop.status_code == 422 and loop.json()["detail"]["code"] == "transfer_loop"
+    for own in (NUMBER, NUMBER[3:]):
+        loop = client.put(TRANSFER, headers=headers, json={"number": own, "version": 0})
+        assert loop.status_code == 422 and loop.json()["detail"]["code"] == "transfer_loop"
     landline = "+912212345678"
     saved = client.put(TRANSFER, headers=headers, json={"number": landline, "version": 0}).json()
     assert saved["number"] == landline and saved["version"] == 1 and saved["updated_by"] == "operator"
@@ -265,11 +277,10 @@ def test_mira_introduction_and_reception_questions_do_not_request_a_transfer(pho
     docs.rows_by_name["specializations"] = []
     call, _ = repo.reserve(CALL_ID, CALLER, 180)
     engine = PhoneGemini(repo, call)
-    assert engine.greeting == "Hello, you've reached hospital reception. This is Mira. How can I help?"
+    assert engine.greeting == "Hello, this is Mira from hospital reception. How can I help you today?"
     assert engine.identity_turn("Who am I speaking with?", True).intent == "reception_identity"
-    assert "automated" in engine.identity_turn("Am I speaking with a human?", True).reply
-    assert "Cardiology" in engine.identity_turn("What departments do you have?", True).reply
-    assert "don't have" in engine.identity_turn("What's your refund policy?", True).reply
+    assert "not a person" in engine.identity_turn("Am I speaking with a human?", True).reply
+    assert engine.identity_turn("What departments do you have?", True) is engine.identity_turn("What's your refund policy?", True) is None
     assert not docs.rows_by_name["sessions"][0]["handoff_reason"]
 
 
@@ -278,8 +289,9 @@ def test_caller_can_queue_one_callback_without_dialling_reception(phone):
     call, _ = repo.reserve(CALL_ID, CALLER, 180)
     repo.claim(call["id"], CALL_ID)
     engine = PhoneGemini(repo, call)
-    assert engine.identity_turn("Can the receptionist call me back?", True).intent == "phone_handoff"
-    assert engine.identity_turn("Could someone call me back?", True).intent == "phone_handoff"
+    assert engine.identity_turn("Could someone from there ring me in the evening?", True) is None
+    assert engine._run_action("request_reception_callback", {}).intent == "phone_handoff"
+    assert engine._run_action("request_reception_callback", {}).intent == "phone_handoff"
     path = CALLBACK + "/continue/" + call["id"]
     result = client.post(path, data=FIELDS, headers=signed(path, FIELDS))
     root = ElementTree.fromstring(result.content)
@@ -308,7 +320,7 @@ def test_phone_acknowledgment_is_optional_and_cannot_replace_grounded_results(ph
         second = await engine.respond("Could you repeat the times?")
         third = await engine.respond("Can you check the schedule again?")
         assert second.reply == third.reply
-        assert "confirmed" not in third.reply and "10:30 AM" in third.reply
+        assert "confirmed" not in third.reply and "Done" not in third.reply and "10:30 AM" in third.reply
         assert engine.generate.await_count == 3
 
     asyncio.run(run())
@@ -327,7 +339,7 @@ def test_existing_appointment_requires_saved_caller_and_name(phone, number, name
                  "status": "booked", "version": 1, "phone_number": contact, "patient_name": "Anita Rao"})
     call, _ = repo.reserve(CALL_ID, number, 180)
     engine = PhoneGemini(repo, call)
-    assert "How can I help?" in engine.greeting
+    assert "How can I help you today?" in engine.greeting
     assert "name" not in engine.greeting.lower()
     result, reply = engine._execute("get_patient_appointments", {})
     if not number:
@@ -441,7 +453,7 @@ def test_phone_private_reads_are_fresh_and_scoped_to_the_verified_caller(phone):
     call, _ = repo.reserve("another-provider-call", CALLER, 180)
     engine = PhoneGemini(repo, call)
     assert engine.identity_turn("When is my wife's appointment?", True).intent == "phone_identity"
-    assert engine.identity_turn("What are my lab test results?", True).intent == "unsupported_record"
+    assert engine.identity_turn("What are my lab test results?", True) is None  # The model has no such records and says so.
     engine.identity_turn("When is my next appointment?", True)
     assert "10:00 AM" in engine.identity_turn("Kishore Rao", True).reply
     docs.update("appointments", {"id": 1}, slot_id="D01-20261224-1030", status="confirmed")
@@ -606,7 +618,7 @@ def test_booking_success_acknowledgment_leaves_room_for_a_followup_and_goodbye(p
             await voice.stream_task
             await adapter.receive(voice, {"event": "playedStream", "streamId": "stream-123", "name": "mira-2"})
             assert adapter.booking_acknowledged and adapter.stop_reason is None
-            followup = engine.identity_turn("When is my next appointment?", True)
+            followup = engine._run_action("get_patient_appointments", {"purpose": "check"})
             assert "10:00 AM" in followup.reply
             await voice._speak(engine.identity_turn("No, that's all", True), 0)
             await voice.stream_task
@@ -628,7 +640,7 @@ def test_signed_media_provider_failure_runs_real_websocket_cleanup(phone, monkey
     call, _ = repo.reserve(CALL_ID, CALLER, 180)
     monkeypatch.setattr(repo, "directory", lambda: [])
     monkeypatch.setattr("app.api.mira_phone.gemini_client", lambda _: nullcontext(Mock()))
-    monkeypatch.setattr("app.api.mira_phone.FluxSpeech", lambda _: nullcontext(Mock()))
+    monkeypatch.setattr("app.api.mira_phone.MiraFlux", lambda _: nullcontext(Mock()))
 
     class OfflineFailure:
         def __init__(self, *_):

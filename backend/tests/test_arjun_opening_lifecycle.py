@@ -164,7 +164,7 @@ def test_compound_dialogue_reaches_first_question_once(monkeypatch, split):
             await deliver(stt, clock, "Yep, Robin Test here. Who am I speaking with?", 3)
         assert state.identity == "confirmed_by_caller" and state.agreement == "pending"
         assert call.consent == "pending" and not call.can_retain_transcript
-        assert captured[-1] == ("flux-deepak-en", "Hi, I'm Arjun, a virtual recruiter calling regarding your application "
+        assert captured[-1] == ("flux-deepak-en", "Hi, I'm Arjun. I'm calling about your application "
                                "for the Full Stack Developer position at Example Systems. "
                                "Do you have about 10 minutes to chat?")
 
@@ -226,7 +226,7 @@ def test_unverified_caller_question_and_late_opt_out(monkeypatch):
         await acknowledge_gate(call, serializer, "sana_identity", clock, 2)
         await deliver(stt, clock, "You've reached his flatmate. Who are you?", 3)
         assert call.interview.identity == "pending"
-        assert "virtual recruiter" in captured[-1][1] and "Robin" not in captured[-1][1]
+        assert "This is Arjun." in captured[-1][1] and "Robin" not in captured[-1][1]
         assert "Full Stack Developer" not in captured[-1][1]
         await acknowledge_gate(call, serializer, "sana_identity", clock, 4)
         await deliver(stt, clock, "Yes, Robin Test here. Please don't call me again.", 5)

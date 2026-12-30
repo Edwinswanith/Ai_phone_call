@@ -62,6 +62,9 @@ def test_the_answer_to_is_it_happening_now(text, now):
     ("It's all booked.", "claim"), ("All done!", "claim"), ("You're all set.", "claim"), ("I have you down for 11:30 AM.", "claim"),
     ("Great, see you tomorrow.", "claim"), ("We'll see you on Friday.", "claim"), ("I'll send you an SMS.", "claim"),
     ("Someone will call you back.", "claim"), ("You will get a confirmation message.", "claim"), ("I will inform the doctor.", "claim"),
+    ("Great, your appointment with Dr Dev Malhotra for tomorrow at 9:00 AM is all set.", "claim"),
+    ("Your visit on Friday 25 December at 9 AM with Dr Dev has been confirmed.", "claim"),
+    ("Your booking is with Dr Dev Malhotra for tomorrow at 9:00 AM.", "claim"), ("You can pay at the hospital.", "hospital"),
     ("Dr Nisha is very experienced.", "claim"), ("She is the best doctor here.", "claim"),
 ])
 def test_unsupported_statements_are_blocked(sentence, kind):
@@ -91,3 +94,4 @@ def test_mira_may_repeat_the_callers_own_words_and_say_goodbye_after_booking():
     assert unsupported("You have a migraine, so a neurologist is right.") == "medical"
     assert unsupported("You have a migraine, so a neurologist is right.", "I have migraine since long") is None
     assert unsupported("See you tomorrow!", booked=True) is None
+    assert unsupported("Your appointment is with Dr Dev Malhotra tomorrow.", booked=True) is None

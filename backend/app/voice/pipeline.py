@@ -96,7 +96,7 @@ from app.voice.interview import (
     OPENING_FINAL_GRACE_SECONDS, OPENING_RECOVERY_PLAYBACK_SECONDS, OPENING_RECOVERY_REPLY_SECONDS, OPENING_REPLY_SECONDS,
     SANA_IDENTITY, SANA_OPENING_SOURCES, SANA_PERMISSION, SANA_QUESTION, SANA_SYSTEM_PROMPT, has_topic,
     IDENTITY_LEAD, IDENTITY_NAME_FRAGMENTS, analyze_candidate_turn, has_identity_qualification, spoken_candidate_name, interview_fact_question, interview_reference, interview_spoken_wording, normalized,
-    omit_live_transcription_aside, safe_interview_reply, MODEL_CLOSING, RECRUITING_AFFILIATION,
+    omit_interview_asides, safe_interview_reply, MODEL_CLOSING, RECRUITING_AFFILIATION,
 )
 from app.voice.identity_review import review_identity
 from app.voice.question_intent import clarification_reply
@@ -419,7 +419,7 @@ class DeepgramFluxTTSService(TTSService):
         exact = self.context_exact_question.get(context_id)
         spoken = text if exact and text == exact.spoken else render_speech(text)
         if interview:
-            spoken = omit_live_transcription_aside(spoken)
+            spoken = omit_interview_asides(spoken)
             if not spoken:
                 return
         selected = ((self.call.voice_options.get("voice") or self._app_settings.sana_tts_english_model) if interview
@@ -1372,7 +1372,7 @@ class InputMonitor(FrameProcessor):
         else:
             state.gate_clarified |= clarification and not (missed_reply or connection_recovery or replay or availability_resume)
         state.gate_introduction_pending = not state.introduction_played and (
-            (identity and prefix.startswith("This is Arjun,")) or not (identity or clarification or missed_reply)
+            (identity and prefix.startswith("This is Arjun.")) or not (identity or clarification or missed_reply)
         )
         self.call.stamp("checking_candidate" if identity else "awaiting_participation")
         reason = ("answered_and_listening" if availability_resume else
@@ -1437,6 +1437,7 @@ class InputMonitor(FrameProcessor):
         state = self.call.interview
         assert state
         answers = []
+        elapsed = state.elapsed(time.monotonic(), self.call.started_monotonic)
         for kind in dict.fromkeys(questions):
             if kind == "recording_question":
                 if state.local_microphone:
@@ -1448,7 +1449,7 @@ class InputMonitor(FrameProcessor):
                             "audio" if self.call.record_audio else "transcript")
                     answer = f"The permission is to save this interview's {data}. You can say no and still continue."
             else:
-                answer = state.opening_answer(kind)
+                answer = state.opening_answer(kind, elapsed=elapsed)
             if answer not in answers:
                 answers.append(answer)
         return " ".join(answers)
@@ -1748,7 +1749,7 @@ class InputMonitor(FrameProcessor):
                 await self.broadcast_interruption()
             cutoff = self.opening_reply_cutoff(time.monotonic())
             if self.opening_is_current(token) and (cutoff is None or time.monotonic() < cutoff):
-                source = OPENING_INTRO_ANSWER if answer.startswith("This is Arjun,") else "sentence"
+                source = OPENING_INTRO_ANSWER if answer.startswith("This is Arjun.") else "sentence"
                 await self.speak(TTSSpeakFrame(answer, append_to_context=False, text_type=source))
 
     async def start_interview_questions(self, prefix: str = ""):
@@ -2410,7 +2411,9 @@ class InputMonitor(FrameProcessor):
                         answers = ["I'm here."] if request.connection_check else []
                         for question in request.questions:
                             if fact := interview_fact_question(question):
-                                answers.append(interview.opening_answer(fact))
+                                answers.append(interview.opening_answer(
+                                    fact, elapsed=interview.elapsed(time.monotonic(), call.started_monotonic),
+                                ))
                             else:
                                 interview.remember_candidate_questions((question,))
                         if request.question_clarification:

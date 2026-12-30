@@ -1,12 +1,15 @@
 """Mira browser media and offline speech fixtures, independent of Arjun's opening gates."""
 
 import asyncio
+from array import array
 import base64
+from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from functools import cache
+import math
 import re
 from time import perf_counter
 from typing import Literal
@@ -38,7 +41,12 @@ FINAL_WAIT_SECONDS = 2.3
 PLAYBACK_SECONDS = 35
 MAX_SEGMENTS = 16
 DATE_REPLY_SECONDS = 30
-YES_WORDS = frozenset("yes yeah yep yup ya haan sure okay ok confirm confirmed approve approved correct".split())
+# While Mira speaks, a faint sound stops her only with words in it.
+FAINT_WORDS_WAIT = 1.5
+FAINT_CONFIDENCE = .6
+STOP_WORDS = frozenset("no nope stop wait hold hello sorry excuse listen repeat".split())
+YES_WORDS = frozenset("yes yeah yea yah yep yup ya haan haanji ji sure okay ok confirm confirmed approve approved correct "
+                      "fine perfect absolutely definitely exactly done right alright good great cool proceed".split())
 UNCLEAR_CONFIDENCE = .8
 PHONE_YES_CONFIDENCE = .7
 
@@ -79,12 +87,14 @@ class Utterance:
     interim_ends: dict[int, float] = field(default_factory=dict)
     audio_onset: int = 0
     confirmation_onset: int = 0
+    doubtful: bool = False  # Some words may be missing, or began while Mira was still asking.
     generation: int = 0
     conflicting_finals: bool = False
     verification_pending: bool = False
     withdrawal_suspected: bool = False
     appointment_pending: bool = False
     barged_in: bool = False  # The caller started while Mira was speaking.
+    heard_first: str | None = None  # What live recognition wrote, when a second listening corrected it.
 
     def finalized(self, start: int, end: int) -> bool:
         for left, right in sorted(self.final_windows.values()):
@@ -152,8 +162,11 @@ class MiraVoiceSession:
     # A telephone call plans every recognized sentence. Doubtful audio can then never confirm a change,
     # but it no longer hides the caller's words from the model.
     plan_all_speech = False
+    ignore_faint = False  # A telephone line also carries the room behind the caller.
     stt_reconnects = 0  # How often recognition may be reopened after its connection drops.
     speech_attempts = 1  # Synthesis may be repeated only while the caller has heard nothing of it.
+    quick_final_wait: float | None = None  # The same, for words that recognition guessed but never finished.
+    empty_wait: float | None = None  # The same, when recognition wrote nothing and the audio can be listened to again.
     quick_settle: float | None = None  # A shorter wait for more words when no change is waiting for a "yes".
 
     def __init__(
@@ -175,6 +188,10 @@ class MiraVoiceSession:
         self.playback_task: asyncio.Task | None = None
         self.vad: SanaPlaybackVAD | None = None
         self.audio_speech = False
+        self.levels = VoiceLevel()
+        self.faint = False  # A sound too soft for this caller's voice, while Mira is speaking.
+        self.faint_from: int | None = None
+        self.faint_until: float | None = None
         self.fixture: tuple[str, float] | None = None
         self.frames = 0
         self.stt, self.tts = stt, tts
@@ -285,14 +302,31 @@ class MiraVoiceSession:
                                       playback_active=lambda: self.playback is not None)
             self.vad.set_sample_rate(RATE)
         vad = await self.vad.analyze_audio(frame.audio)
+        level = self.levels.add(frame.audio) if self.ignore_faint else 0.0
+        if self.faint and vad == VADState.SPEAKING and (level >= self.levels.voice or self.playback is None):
+            await self._believe_faint()  # It grew into a normal voice, or Mira has finished speaking.
         if vad == VADState.SPEAKING and not self.audio_speech:
             self.audio_speech = True
-            await self.speech_start()
+            if self.ignore_faint and self.playback is not None and self.input is None and level < self.levels.voice:
+                # A television or somebody in the same room. Mira goes on speaking until real words are heard.
+                self.faint, self.faint_from = True, max(self.timeline.cursor, self.frames * FRAME_BYTES)
+                self.faint_until = None
+                await self.emit({"event": "audio_timeline", "reason": "faint_sound"})
+            else:
+                self.faint_from = None
+                await self.speech_start()
             if self.fixture:
                 prefix = " ".join(self.fixture[0].split()[:2])
                 await self.interim(VoiceEvent(event="interim", text=prefix))
+        elif vad == VADState.QUIET and self.audio_speech and self.faint:
+            self.audio_speech = self.faint = False
+            self.levels.finished()
+            self.faint_until = perf_counter() + FAINT_WORDS_WAIT  # Soft words may still be on their way from recognition.
+            if self.stt:
+                await self.stt.finalize()
         elif vad == VADState.QUIET and self.audio_speech:
             self.audio_speech = False
+            self.levels.finished()
             if self.input and self.stt:
                 self.input.audio_tail = max(self.input.audio_onset / RATE, (self.timeline.cursor - sample(.45)) / RATE)
             await self.speech_end()
@@ -316,12 +350,12 @@ class MiraVoiceSession:
             self.stt_reconnects -= 1
             self.stt_open, self.stt_lost = False, True
             if self.input:
-                self.input.block_confirmation = True  # Some of these words were lost.
+                self.input.block_confirmation = self.input.doubtful = True  # Some of these words were lost.
             await self.emit({"event": "status", "status": "stt_reconnecting"})
             return
         self.stt_failed = True
         if self.input:
-            self.input.block_confirmation = True
+            self.input.block_confirmation = self.input.doubtful = True
         await self.emit({"event": "status", "status": "stt_unavailable"})
 
     async def from_provider(self, result: RecognitionResult) -> None:
@@ -336,7 +370,7 @@ class MiraVoiceSession:
             if stale or offset is None:
                 current = self.input
                 if current and not stale and result.text:
-                    current.block_confirmation = True
+                    current.block_confirmation = current.doubtful = True
                     current.conflicting_finals = True
                 await self._recognition_diagnostic(
                     result, current, "rejected", "stale_provider_stream" if stale else "unmapped_provider_audio",
@@ -345,6 +379,10 @@ class MiraVoiceSession:
             seconds = offset / RATE
             result = replace(result, start=result.start + seconds, end=result.end + seconds,
                              words_end=raw_end + seconds, window_start=raw_start + seconds)
+        if self._soft_words(result):
+            self.early = [*self.early[-7:], result]
+            await self._believe_faint()
+            return
         current = self.input
         if result.stream_generation is not None and result.stream_generation != self.sample_map.generation:
             await self._recognition_diagnostic(result, current, "rejected", "stale_provider_stream")
@@ -401,6 +439,11 @@ class MiraVoiceSession:
         if result.final and (result.text or result.settled):
             current.final_coverage = max(current.final_coverage, result.end)
         if not result.text:
+            if result.final and self.plan_all_speech and not current.appointment_pending:
+                # Recognition took back a word that it had only guessed, so there is nothing more to wait for.
+                left = max(floor, self.playback_end_sample, start)
+                current.final_windows.setdefault(left, (left, min(self.timeline.cursor, sample(result.end))))
+                current.resolve_interims()
             if current.ends_at is not None and result.final:
                 self._schedule()
             return
@@ -458,6 +501,7 @@ class MiraVoiceSession:
             current.words[segment] = result.words
             if start < self.ack_sample:
                 current.block_confirmation = True
+                current.doubtful |= start < self.ack_sample - sample(.3)
             await self.final(message)
         else:
             current.interim_ends[segment] = result.words_end or result.end
@@ -506,6 +550,34 @@ class MiraVoiceSession:
                          },
                          "decision": decision, "reason": reason})
 
+    def _soft_words(self, result: RecognitionResult) -> bool:
+        """Somebody speaks softly while Mira does. Two words, or a word like "yes" or "stop", are enough to make her listen."""
+        if self.faint_from is None or self.input or self.playback is None or not (
+                self.faint or self.faint_until and perf_counter() < self.faint_until):
+            return False
+        words = clean_reply(result.text).split()
+        end = sample(result.words_end if result.words_end is not None else result.end)
+        sure = sum(word.confidence for word in result.words) / len(result.words) if result.words else result.confidence
+        if not words or end < self.faint_from - sample(.5) or sure < FAINT_CONFIDENCE:
+            return False
+        if len(words) > 2 and " ".join(words) in clean_reply(self.speaking_text()):
+            return False  # Mira's own voice, coming back from a loudspeaker.
+        return len(words) > 1 or words[0] in YES_WORDS or words[0] in STOP_WORDS or words[0] in self.soft_words()
+
+    def soft_words(self) -> frozenset[str]:
+        """More single words that stop Mira when they are spoken softly."""
+        return frozenset()
+
+    def speaking_text(self) -> str:
+        return ""
+
+    async def _believe_faint(self) -> None:
+        self.faint, self.faint_until = False, None
+        await self.speech_start()
+        if not self.audio_speech and self.input:  # The words arrived after the sound had ended.
+            self.input.audio_tail = max(self.input.audio_onset / RATE, self.timeline.cursor / RATE)
+            await self.speech_end()
+
     async def speech_start(self) -> None:
         await self._stop_settling()
         snapshot = self.engine.snapshot()
@@ -532,7 +604,8 @@ class MiraVoiceSession:
                else None)
         if self.input is None:
             self.capture_id += 1
-            cursor = max(self.timeline.cursor, self.frames * FRAME_BYTES)
+            cursor = self.faint_from or max(self.timeline.cursor, self.frames * FRAME_BYTES)
+            self.faint_from = None
             floor = max(sample(self.audio_floor), self.playback_end_sample)
             estimated = max(floor, cursor - sample(.32))
             onset = self.timeline.onset(floor, estimated, recover_prefix=True)
@@ -772,11 +845,20 @@ class MiraVoiceSession:
         )
         incomplete_audio = bool(self.stt and current.final_coverage + .06 < current.audio_tail)
         if not current.finals or outstanding or incomplete_audio:
-            await asyncio.sleep(max(0, end + self.final_wait - perf_counter()))
+            wait = self.final_wait
+            if self.quick_final_wait and current.finals and not incomplete_audio and not current.appointment_pending:
+                wait = min(wait, self.quick_final_wait)
+            if self.empty_wait and not current.finals and not current.expected and not current.appointment_pending:
+                wait = min(wait, self.empty_wait)
+            await asyncio.sleep(max(0, end + wait - perf_counter()))
         else:
             settle = self.settle if self.quick_settle is None or current.appointment_pending else min(self.settle, self.quick_settle)
+            if not current.appointment_pending:  # Speaking again in this pause adds to the same sentence.
+                settle += self._pause(max(current.finals.items())[1][1].strip())
             deadline = min(end + self.final_wait, max(end, current.final_at or end) + settle)
             await asyncio.sleep(max(0, deadline - perf_counter()))
+        # Until this is done the caller can still go on speaking, and nothing they said is lost.
+        again = await self._listen_again(current)
         self.input = None
         if self.stt:
             self.audio_floor = max(self.audio_floor, current.audio_tail, *current.spans.values())
@@ -788,6 +870,9 @@ class MiraVoiceSession:
         late = current.final_at is not None and current.final_at + self.settle > end + self.final_wait
         minimum = min((value[2] for value in current.finals.values()), default=0)
         words = tuple(word for _, span in sorted(current.words.items()) for word in span)
+        if again:
+            current.heard_first, (text, words) = text, again
+            minimum = min((word.confidence for word in words), default=minimum)
         doctors = cache(self.engine.repo.directory)
         policy, confidence_reason, read_only = classify_confidence(
             text, minimum, words, pending=bool(pending), doctors=doctors,
@@ -818,9 +903,12 @@ class MiraVoiceSession:
         visible_text = self._diagnostic_text(heard, current)
         await self.emit({"event": "final", "text": visible_text, "uncertain": uncertain})
         await self.emit({"event": "status", "status": "thinking"})
-        self.unanswered = "" if pending else text
+        # A change made at the readback withdraws it, so keep those words too if the caller goes on speaking. Never keep a "yes".
+        self.unanswered = "" if pending and self._agrees(text, pending) else text
         self.engine.planned_text = None
         self.engine.barged_in = current.barged_in
+        self.engine.doubtful = current.doubtful or current.withdrawal_suspected or (
+            current.contradictory and not NEGATION.search(clean_reply(text)))  # A "no" that recognition then took back.
         self.engine.unclear_words = tuple(word.text for word in words if word.confidence < UNCLEAR_CONFIDENCE)
         try:
             result = self.pre_turn(text, bool(text and reason is None) if self.plan_all_speech else bool(
@@ -883,6 +971,18 @@ class MiraVoiceSession:
         finally:
             self.answering = False
 
+    def _booking_state(self) -> dict | None:
+        """What the application remembers about the booking, for the private call files."""
+        return None
+
+    async def _listen_again(self, current: Utterance) -> tuple[str, tuple[RecognitionWord, ...]] | None:
+        """Better words for this audio, or None to keep what live recognition wrote."""
+        return None
+
+    def _pause(self, text: str) -> float:
+        """Extra time for a caller who stopped in the middle of a sentence."""
+        return 0
+
     def _agrees(self, text: str, pending: dict) -> bool:
         return confirms(text, pending["operation"])
 
@@ -903,11 +1003,12 @@ class MiraVoiceSession:
         if self.plan_all_speech:
             await self.emit({
                 "event": "turn_trace", "turn": self.turn_id, "heard": heard, "lowest_word_confidence": round(minimum, 3),
-                "audio_note": evidence, "interrupted_mira": current.barged_in, "planned": planned, "sent_to_model": self.engine.planned_text if result else None,
+                "heard_first": current.heard_first, "audio_note": evidence, "interrupted_mira": current.barged_in, "planned": planned, "sent_to_model": self.engine.planned_text if result else None,
                 "tools": [call["name"] for call in result.tool_calls] if result else [],
-                "not_spoken": getattr(self.engine, "not_spoken", "") if result else "",
+                "timing_unsure": current.block_confirmation, "words_may_be_missing": current.doubtful,
+                "not_spoken": getattr(self.engine, "not_spoken", "") if result else "", "feeling": getattr(self.engine, "feeling", "") if result else "",
                 "intent": result.intent if result else "no_words", "reply": result.reply if result else "",
-                "speech_end_to_reply_ms": round((perf_counter() - (current.ends_at or perf_counter())) * 1000),
+                "booking": self._booking_state(), "speech_end_to_reply_ms": round((perf_counter() - (current.ends_at or perf_counter())) * 1000),
                 "model_ms": round(result.metrics.get("gemini_ms", 0)) if result else 0,
             })
 
@@ -1042,6 +1143,43 @@ class MiraVoiceSession:
             await self.stt.close()
         if self.vad:
             await self.vad.cleanup()
+
+
+class VoiceLevel:
+    """How loud this caller speaks, so that a faint sound behind them does not stop Mira.
+
+    In twelve saved calls of December 2026 real speech peaked between -14 and -35 dB. The sounds that stopped Mira for nothing
+    were at -40 dB or less.
+    """
+
+    def __init__(self) -> None:
+        self.frames: deque[float] = deque(maxlen=15)  # 0.3 seconds
+        self.peak = -99.0
+        self.last = -99.0
+        self.usual: deque[float] = deque(maxlen=9)
+
+    def add(self, pcm: bytes) -> float:
+        samples = array("h", pcm)
+        self.frames.append(sum(value * value for value in samples) / max(1, len(samples)))
+        rows = list(self.frames)
+        loudest = max(sum(rows[index:index + 5]) / 5 for index in range(max(1, len(rows) - 4)))
+        level = 10 * math.log10(loudest / 32768**2 + 1e-10)
+        self.peak = max(self.peak, level)
+        return level
+
+    def finished(self) -> None:
+        self.last, self.peak = self.peak, -99.0
+
+    def understood(self) -> None:
+        """The last sound had words in it, so this is how loud the caller is."""
+        if self.last > -60:
+            self.usual.append(self.last)
+
+    @property
+    def voice(self) -> float:
+        """A sound from this level on is the caller. Someone who speaks softly gets a lower level."""
+        usual = sorted(self.usual)[len(self.usual) // 2] if self.usual else -24.0
+        return max(-46.0, min(-37.0, usual - 14))
 
 
 def pcm_onset(chunk: bytes) -> int | None:

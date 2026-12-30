@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
+import pytest
 from pipecat.frames.frames import AggregatedTextFrame
 from pipecat.frames.frames import TranscriptionFrame
 
@@ -40,6 +42,54 @@ def test_answer_repair_connection_repeat_and_cross_questions_stay_independent():
     assert "salary" in salary.application_reply
     status = commit(call, "So are you done done your part?")
     assert status.application_reply == "We're still in the screening."
+
+
+@pytest.mark.parametrize(("spoken", "expected"), [
+    ("What is the purpose of this call?", "I'm calling about the Full Stack Developer role."),
+    ("Can you explain this role and job responsibilities?", "We'll discuss your experience with"),
+    ("Can you tell me more about the role?", "The screening is for the Full Stack Developer role."),
+    ("What are the responsibilities of this job?", "We'll discuss your experience with"),
+    ("Is the interview over?", "We're still in the screening."),
+    ("What is the job conclusion?", "Are you asking whether this interview is finished or about the hiring decision?"),
+    ("What is the hiring decision?", "I can't confirm a shortlist or hiring decision from this screening."),
+])
+def test_caller_question_takes_priority_over_outstanding_interview_question(spoken, expected):
+    call = session("skills")
+    state = call.interview
+    state.heard_question("How did you use APIs?")
+    pending = state.outstanding_question
+    question_count = state.questions_asked
+    turn = commit(call, spoken)
+    assert expected in turn.application_reply
+    assert state.outstanding_question is pending and state.questions_asked == question_count
+    assert not turn.replay_question
+
+
+@pytest.mark.parametrize(("spoken", "expected"), [
+    ("How did I do in this interview?", "I can't give you a score"),
+    ("Can you give me feedback on my performance?", "The hiring team makes that assessment."),
+    ("How was my interview so far?", "I can't give you a score"),
+    ("How was my performance during this call?", "I can't give you a score"),
+    ("What's the conclusion about my interview performance?", "The hiring team makes that assessment."),
+    ("How much time do we have left?", "We have about 6 minutes left."),
+    ("How much time left?", "We have about 6 minutes left."),
+    ("How long have we been on this call?", "We've been on the call for about 4 minutes."),
+    ("What is the interview conclusion?", "whether this interview is finished or about the hiring decision"),
+    ("What is the conclusion of this interview?", "whether this interview is finished or about the hiring decision"),
+    ("How did I do? Is the interview over?", "We're still in the screening."),
+])
+def test_feedback_and_time_take_priority_over_the_next_question(spoken, expected):
+    call = session("skills")
+    call.started_monotonic = time.monotonic() - 240
+    state = call.interview
+    state.heard_question("How did you use APIs?")
+    pending = state.outstanding_question
+    turn = commit(call, spoken)
+    assert expected in turn.application_reply
+    assert state.outstanding_question is pending and turn.hold_interviewer_question
+    assert not turn.replay_question and not turn.technical_question
+    if spoken.startswith("How did I do?"):
+        assert "I can't give you a score" in turn.application_reply
 
 
 def test_answer_plus_next_question_resolves_only_current_question_on_ack(monkeypatch):

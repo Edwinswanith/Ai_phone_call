@@ -189,10 +189,13 @@ class MiraGemini:
     medical = MEDICAL
     context_turns = MAX_CONTEXT_TURNS
     barged_in = False  # The caller cut off the previous reply.
+    doubtful = False  # Some of the caller's words may be missing.
     unclear_words: tuple[str, ...] = ()  # Words of the latest turn that recognition was unsure about.
     planned_text: str | None = None  # The exact words of the latest turn that went to the model.
     include_readback_in_model = True
-    plan_timeouts: tuple[float, ...] = (6,)  # One attempt for each. Planning changes nothing, so it is safe to repeat.
+    # How long to wait before asking again, and how long to wait after the last request. Earlier requests keep running, and
+    # the first answer is used. Planning changes nothing, so it is safe to repeat.
+    plan_timeouts: tuple[float, ...] = (6,)
 
     def __init__(self, repo: MiraRepository, owner: str, session_id: str, generate: Generate | None = None):
         self.repo, self.owner, self.session_id = repo, owner, session_id
@@ -310,6 +313,28 @@ class MiraGemini:
     def spoken_reply(self, model: types.Content | None, replies: list[str], intent: str) -> str:
         return " ".join(dict.fromkeys(replies)) or CLARIFICATIONS["intent"]
 
+    async def _first_answer(self, contents, config) -> types.GenerateContentResponse | None:
+        running: set[asyncio.Task] = set()
+        try:
+            for attempt, limit in enumerate(self.plan_timeouts, 1):
+                running.add(asyncio.ensure_future(self.generate(contents, config)))
+                until = perf_counter() + limit
+                while running and (left := until - perf_counter()) > 0:
+                    done, _ = await asyncio.wait(running, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+                    running -= done
+                    for task in done:
+                        error = task.exception()
+                        if error is None:
+                            return task.result()
+                        if not isinstance(error, (TimeoutError, RuntimeError, OSError, ValueError)):
+                            raise error
+                self._record("gemini", "provider_unavailable" if attempt == len(self.plan_timeouts) else "retried")
+            return None
+        finally:
+            for task in running:
+                task.cancel()
+                task.add_done_callback(lambda ended: ended.cancelled() or ended.exception())
+
     async def _plan(self, text: str, final_at: float | None = None, *, read_only: bool = False,
                     public_only: bool = False) -> MiraTurn:
         self.planned_text = text
@@ -323,16 +348,11 @@ class MiraGemini:
             config = config.model_copy(update={"tools": [types.Tool(function_declarations=[
                 tool for tool in config.tools[0].function_declarations if tool.name in LOW_CONFIDENCE_READ_TOOLS
             ])]})
-        for attempt, limit in enumerate(self.plan_timeouts, 1):
-            try:
-                response = await asyncio.wait_for(self.generate(contents, config), timeout=limit)
-                model = response.candidates[0].content if response.candidates else None
-                break
-            except (TimeoutError, RuntimeError, OSError, ValueError):
-                self._record("gemini", "provider_unavailable" if attempt == len(self.plan_timeouts) else "retried")
-        else:
+        response = await self._first_answer(contents, config)
+        if response is None:
             return MiraTurn("I had trouble responding. Could you repeat your request?", "provider_recovery",
                             metrics={"gemini_ms": (perf_counter() - start) * 1000})
+        model = response.candidates[0].content if response.candidates else None
         gemini_ms = (perf_counter() - start) * 1000
         metrics.update(getattr(self.generate, "timings", {}))
         metrics["gemini_ms"] = gemini_ms

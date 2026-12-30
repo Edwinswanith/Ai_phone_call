@@ -44,6 +44,30 @@ def refuses_recording(text: str) -> bool:
 
 
 @dataclass
+class PhoneRecording(StereoRecording):
+    """Keeps the caller's voice in its real place when the network delivers a late packet and then the rest in a burst."""
+
+    gaps: list[tuple[int, int]] = field(default_factory=list, repr=False)  # Silence that was only a guess: start and size in bytes.
+
+    def add(self, audio: bytes, stamp_ns: int, *, outbound: bool, generation: int | None = None) -> None:
+        if outbound:
+            return super().add(audio, stamp_ns, outbound=True, generation=generation)
+        ahead = len(self.inbound) - (self.sample_at(stamp_ns) * 2 - len(audio))
+        while ahead > 0 and self.gaps:  # The audio for that silence has now arrived.
+            start, size = self.gaps.pop()
+            cut = min(size, ahead)
+            del self.inbound[start:start + cut]
+            ahead -= cut
+            if size > cut:
+                self.gaps.append((start, size - cut))
+        before = len(self.inbound)
+        super().add(audio, stamp_ns, outbound=False)
+        if (size := len(self.inbound) - before - len(audio)) > 0 and before:
+            self.gaps = [*self.gaps[-20:], (before, size)]
+        return None
+
+
+@dataclass
 class CallRecorder:
     """Keep one call in memory. Nothing is kept until the caller has heard the whole notice."""
 
@@ -74,7 +98,7 @@ class CallRecorder:
                 return
             # The recording begins with the notice that the caller hears in full.
             self.notice_id = identifier
-            self.audio, self.turns = StereoRecording(self.now()), []
+            self.audio, self.turns = PhoneRecording(self.now()), []
         self.turns.append({"seconds": self._seconds(), "speaker": "mira", "text": text,
                            "status": "not_played", "id": identifier})
 

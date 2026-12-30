@@ -82,8 +82,15 @@ class Settings(BaseSettings):
     mira_inbound_database: str = ""
     mira_inbound_mongodb_uri: SecretStr | None = None
     mira_inbound_seconds: int = Field(default=480, ge=30, le=600)
-    mira_hospital_name: str = Field(default="Mira Hospital", max_length=80)
+    mira_hospital_name: str = Field(default="Apollo Hospital", max_length=80)
     mira_voice: Literal["flux-priya-en", "flux-meena-en"] = "flux-priya-en"
+    mira_voice_expressivity: int = Field(default=1, ge=-2, le=2)  # Deepgram Flux beta. 0 is its normal delivery. The user chose 1 by ear.
+    mira_voice_speed: float = Field(default=.9, ge=.85, le=1.15)  # In steps of 0.05. The user found .95 a little fast.
+    # "elevenlabs" performs the feeling the model chose for each reply. It needs a voice ID and a paid plan for Indian voices.
+    mira_voice_engine: Literal["deepgram", "elevenlabs"] = "deepgram"
+    mira_elevenlabs_voice_id: str = Field(default="", pattern=r"^[A-Za-z0-9]{0,40}$")
+    # How she always talks. The feeling is not here: the model chooses that for each reply. The user chose this by ear.
+    mira_elevenlabs_style: str = Field(default="Indian accent, normal phone call", pattern=r"^[A-Za-z ,-]{0,80}$")
     mira_recording_enabled: bool = False
     deepgram_tts_tamil_model: str = "flux-kavya-ta"
     stt_default_profile: RecognitionProfile = "tanglish"

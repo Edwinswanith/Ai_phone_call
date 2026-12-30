@@ -45,7 +45,7 @@ def test_returning_caller_is_greeted_and_books_without_giving_a_name(phone):  # 
     _, repo, docs, _ = phone
     patient(docs)
     engine = ring(repo, docs)
-    assert engine.opening(recorded=False) == "Hello John! Welcome back. This is Mira. How can I help you today?"
+    assert engine.opening(recorded=False) == "Hello John, welcome back! This is Mira. So, how can I help you today?"
     assert NOTICE in engine.opening(recorded=True)
     turn = engine._run_action("prepare_booking", {"slot_id": HALF_PAST})
     assert turn.reply.startswith("For John, shall I book") and "Smith" not in turn.reply
@@ -74,7 +74,7 @@ def test_introduction_acknowledges_an_existing_visit(phone, words, acknowledged)
     patient(docs)
     turn = ring(repo, docs).identity_turn(words, True)
     assert ("already have an appointment booked" in turn.reply) is acknowledged and "10:00" not in turn.reply
-    assert turn.reply.startswith("Thank you, ")  # A name is always acknowledged, whether or not it is on file.
+    assert turn.reply.startswith(("Thank you, ", "Hi "))  # A name is always acknowledged, whether or not it is on file.
 
 
 @pytest.mark.parametrize(("answers", "verified"), [
@@ -91,7 +91,7 @@ def test_one_word_name_needs_the_doctor_because_the_greeting_said_it(phone, answ
     for answer in answers:
         turn = engine.identity_turn(answer, True)
     assert bool(turn.pending) is verified and bool(engine.snapshot()["verified_patient"]) is verified
-    assert verified or turn.intent == "phone_handoff"
+    assert verified or turn.intent == "phone_identity"  # The visit stays private, and the call goes on.
 
 
 def test_shared_phone_gets_a_neutral_greeting_and_asks_who_is_calling(phone):  # noqa: F811
@@ -149,7 +149,7 @@ def test_first_call_without_a_booking_is_remembered_next_time(recorded, monkeypa
     engine = PhoneGemini(repo, repo.reserve("another-provider-call", CALLER, 180)[0])
     engine.generate = AsyncMock()
     engine.recognise()
-    assert engine.opening(recorded=True).startswith("Hello Anita! Welcome back.")
+    assert engine.opening(recorded=True).startswith("Hello Anita, welcome back!")
     repo.save_contact(engine.session_id, "another-provider-call", "Someone Else")
     assert len(docs.rows_by_name["patients"]) == 1
 

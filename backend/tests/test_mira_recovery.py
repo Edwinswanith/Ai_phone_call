@@ -31,7 +31,7 @@ def test_one_failed_answer_is_retried_without_the_caller_noticing(phone):  # noq
     run(phone[1], phone[2], scenario)
 
 
-def test_a_slow_answer_is_abandoned_and_asked_again(phone):  # noqa: F811
+def test_a_slow_answer_is_asked_for_again(phone):  # noqa: F811
     async def scenario(caller):
         caller.engine.plan_timeouts = (.02, 1)
         calls = 0
@@ -154,9 +154,9 @@ def test_speech_is_repeated_only_when_none_of_it_was_heard(phone, heard_before_f
     run(phone[1], phone[2], scenario)
 
 
-def test_a_few_lost_packets_do_not_end_the_call_but_cannot_confirm_a_change():
+def test_lost_packets_do_not_end_the_call_but_a_gap_that_could_hide_a_word_cannot_confirm_a_change():
     async def body():
-        voice = Mock(audio=AsyncMock(), input=Mock(block_confirmation=False))
+        voice = Mock(audio=AsyncMock(), input=Mock(block_confirmation=False, doubtful=False))
         adapter = PhoneMedia(Mock(send_json=AsyncMock()), "stream-123")
 
         def media(chunk):
@@ -164,7 +164,8 @@ def test_a_few_lost_packets_do_not_end_the_call_but_cannot_confirm_a_change():
                     "media": {"payload": base64.b64encode(b"\xff" * 160).decode(), "chunk": chunk}}
 
         assert await adapter.receive(voice, media(1)) and not voice.input.block_confirmation
-        assert await adapter.receive(voice, media(4)) and voice.input.block_confirmation
+        assert await adapter.receive(voice, media(4)) and voice.input.block_confirmation and not voice.input.doubtful
+        assert await adapter.receive(voice, media(30)) and voice.input.doubtful
         with pytest.raises(ValueError):
             await adapter.receive(voice, media(500))
 
@@ -196,7 +197,7 @@ def test_a_yes_to_the_emergency_question_never_saves_a_waiting_booking(phone):  
         await caller.say("Fever")
         await caller.hear()
         await caller.say("The second one, my name is Anita Rao")
-        assert "shall I book" in caller.replies()[-1]
+        assert "Shall I book" in caller.replies()[-1]
         await caller.hear()
         await asyncio.sleep(.35)
         await caller.say("Wait, I have chest pain")
@@ -235,3 +236,94 @@ def test_only_old_mira_calls_are_deleted(tmp_path):
     assert all(folder.is_dir() for folder in kept) and not any(folder.exists() for folder in old)
     assert not (tmp_path / "mira/2026-12-17").exists()
     assert delete_old_calls(make_settings(recordings_dir=tmp_path / "none")) == 0
+
+
+def answers(caller, *delays):
+    """Each request takes the next delay, and its reply says which request it was."""
+    asked, cancelled = [], []
+
+    async def generate(*_):
+        number = len(asked)
+        asked.append(number)
+        try:
+            await asyncio.sleep(delays[number])
+        except asyncio.CancelledError:
+            cancelled.append(number)
+            raise
+        return function_reply(("reply", {"text": f"This is answer {'ABCD'[number]}. What is troubling you?", "offered_slot_ids": []}))
+
+    caller.engine.generate = generate
+    return asked, cancelled
+
+
+@pytest.mark.parametrize("delays, answer, loser", [((.12, 5), "A", 1), ((5, .05), "B", 0)])
+def test_the_first_of_two_answers_is_used_and_only_once(phone, delays, answer, loser):  # noqa: F811
+    async def scenario(caller):
+        caller.engine.plan_timeouts = (.05, 1)
+        asked, cancelled = answers(caller, *delays)
+        await caller.say("My knee is paining")
+        await asyncio.sleep(0)
+        assert asked == [0, 1] and cancelled == [loser]
+        assert caller.replies()[1:] == [f"This is answer {answer}. What is troubling you?"]
+
+    run(phone[1], phone[2], scenario)
+
+
+def test_a_quick_answer_is_asked_for_once_without_one_moment(phone):  # noqa: F811
+    async def scenario(caller):
+        asked, _ = answers(caller, .05)
+        await caller.say("My knee is paining")
+        assert asked == [0] and len(caller.replies()) == 2
+
+    run(phone[1], phone[2], scenario)
+
+
+def test_a_long_wait_is_filled_and_the_answer_follows_it(phone):  # noqa: F811
+    async def scenario(caller):
+        caller.engine.plan_timeouts, caller.engine.slow_after = (.05, 2), .1
+        answers(caller, .4, 5)
+        await caller.say("My knee is paining", wait=False)
+        while caller.replies()[-1] != "One moment, please.":
+            await asyncio.sleep(.01)
+        await asyncio.sleep(.5)
+        assert caller.replies()[-1] == "One moment, please."  # The answer is ready, but Mira finishes her sentence.
+        await caller.hear()
+        await asyncio.wait_for(caller.voice.pending_task, 2)
+        assert caller.replies()[-1].startswith("This is answer A") and caller.voice.last_turn.reply == caller.replies()[-1]
+
+    run(phone[1], phone[2], scenario)
+
+
+def test_an_answer_that_never_comes_ends_in_a_short_apology(phone):  # noqa: F811
+    async def scenario(caller):
+        caller.engine.plan_timeouts, caller.engine.slow_after = (.05, .3), .1
+        answers(caller, 5, 5)
+        await caller.say("My knee is paining", wait=False)
+        await asyncio.sleep(.3)
+        await caller.hear()
+        await asyncio.wait_for(caller.voice.pending_task, 3)
+        assert caller.replies()[1:] == ["One moment, please.", "Sorry, I missed that. Could you say it once more?"]
+
+    run(phone[1], phone[2], scenario)
+
+
+def test_speaking_during_one_moment_keeps_every_word(phone):  # noqa: F811
+    async def scenario(caller):
+        caller.engine.plan_timeouts, caller.engine.slow_after = (1, 5), .1
+        seen = []
+
+        async def generate(contents, _):
+            seen.append(contents[-1].parts[0].text)
+            if len(seen) == 1:
+                await asyncio.sleep(5)
+            return GOOD
+
+        caller.engine.generate = generate
+        await caller.say("My knee is paining", wait=False)
+        while caller.replies()[-1] != "One moment, please.":
+            await asyncio.sleep(.01)
+        await caller.say("since last week")
+        assert seen[-1] == "My knee is paining since last week"
+        assert not caller.trace()[-1]["interrupted_mira"] and caller.replies()[-1] == HELLO[1]["text"]
+
+    run(phone[1], phone[2], scenario)

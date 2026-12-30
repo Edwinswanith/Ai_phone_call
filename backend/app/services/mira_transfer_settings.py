@@ -8,6 +8,8 @@ from app.services.mira_appointments import MiraError
 from app.services.mira_mongodb import Document, MongoMiraRepository
 
 INDIAN_PHONE = re.compile(r"\+91[1-9][0-9]{9}")
+# People type 98765 43210, 098765 43210, 91 98765 43210 or +91 98765 43210.
+TYPED_PHONE = re.compile(r"(?:\+91|0091|91|0)?([1-9][0-9]{9})")
 SETTING = {"_id": "transfer"}
 FIELDS = ("number", "version", "updated_at", "updated_by")
 
@@ -15,9 +17,10 @@ FIELDS = ("number", "version", "updated_at", "updated_by")
 def validate_number(number: object) -> str | None:
     if number is None:
         return None
-    if not isinstance(number, str) or INDIAN_PHONE.fullmatch(number) is None:
-        raise MiraError("invalid_number", "Enter an Indian mobile or landline number in +91 format.", 422)
-    return number
+    typed = TYPED_PHONE.fullmatch(re.sub(r"[\s()-]+", "", number)) if isinstance(number, str) else None
+    if typed is None:
+        raise MiraError("invalid_number", "Please enter a valid 10-digit Indian phone number.", 422)
+    return "+91" + typed[1]
 
 
 def _stale() -> MiraError:
@@ -45,7 +48,7 @@ class MiraTransferSettings:
         return number if number and INDIAN_PHONE.fullmatch(number) and number != self.inbound else None
 
     def save(self, number: str | None, version: int, actor: str) -> Document:
-        validate_number(number)
+        number = validate_number(number)
         if number and number == self.inbound:
             raise MiraError("transfer_loop", "The transfer number must be different from Mira's incoming number.", 422)
         try:

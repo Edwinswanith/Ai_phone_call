@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import math
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -16,12 +17,14 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ConfigDict
 from websockets.asyncio.client import connect
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import InvalidHandshake, WebSocketException
+from websockets.protocol import State
 
-from app.config import DEEPGRAM_INDIA_WS, Settings
+from app.config import DEEPGRAM_INDIA_WS, TELEPHONY_SAMPLE_RATE, Settings
 from app.services.mira_dataset import KOLKATA
 from app.voice.deepgram_speech import FluxSpeech, render_speech
 
+logger = logging.getLogger(__name__)
 VOICES = {"flux-meena-en": "Meena", "flux-priya-en": "Priya"}
 LIVE_SECONDS = 180
 GEMINI_REQUESTS = 20
@@ -272,6 +275,32 @@ def gemini_client(settings: Settings):
         timeout=int(settings.provider_timeout_seconds * 1000),
         retry_options=types.HttpRetryOptions(attempts=1),
     )).aio
+
+
+class MiraFlux(FluxSpeech):
+    """The shared Flux client with Mira's own delivery settings. Without any, it is exactly the shared client."""
+
+    def __init__(self, settings: Settings):
+        super().__init__(settings)
+        self._delivery = {key: value for key, value, usual in (
+            ("expressivity", settings.mira_voice_expressivity, 0), ("speed", settings.mira_voice_speed, 1.0)) if value != usual}
+
+    async def stream(self, model: str, text: str) -> AsyncIterator[bytes]:
+        socket = self._sockets.get(model)
+        if self._delivery and (socket is None or socket.state != State.OPEN):
+            params = urlencode({"model": model, "encoding": "linear16", "sample_rate": TELEPHONY_SAMPLE_RATE,
+                                "mip_opt_out": "true", **self._delivery})
+            try:
+                self._sockets[model] = await connect(
+                    f"{DEEPGRAM_INDIA_WS}/v2/speak?{params}", additional_headers=self._headers, open_timeout=self._timeout,
+                    close_timeout=.35, max_size=262_144, max_queue=8)
+            except (InvalidHandshake, OSError, TimeoutError) as error:
+                # A patient must always hear Mira, so speak in the normal way for the rest of this call.
+                logger.warning("Mira's delivery settings were not accepted: %s", type(error).__name__)
+                self._delivery = {}
+        async with aclosing(super().stream(model, text)) as audio:
+            async for chunk in audio:
+                yield chunk
 
 
 class LiveSpeech:

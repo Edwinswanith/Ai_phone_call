@@ -415,12 +415,12 @@ def test_sana_opening_uses_candidate_and_job_details_after_identity(name, role, 
     assert role not in state.gate_prompt() and organization not in state.gate_prompt()
     assert state.gate_prompt(clarification=True) == f"I didn't quite catch that. Am I speaking with {name}?"
     assert state.gate_prompt(clarification=True, introduce_sana=True) == (
-        f"This is Arjun, a virtual recruiter calling on behalf of {organization}. Am I speaking with {name}?"
+        f"This is Arjun. I'm calling on behalf of {organization}. Am I speaking with {name}?"
     )
     state.phase = "availability"
     opening = state.gate_prompt()
     assert opening.startswith(
-        f"Hi, I'm Arjun, a virtual recruiter calling regarding your application for the {role} position at {organization}."
+        f"Hi, I'm Arjun. I'm calling about your application for the {role} position at {organization}."
     )
     assert opening.endswith(f"Do you have about {seconds // 60} minutes to chat?")
     assert "live transcription" not in opening
@@ -431,15 +431,13 @@ def test_sana_opening_uses_candidate_and_job_details_after_identity(name, role, 
 
 def test_application_brand_is_omitted_from_live_speech_and_model_context():
     state = session().interview
-    assert state.gate_prompt(clarification=True, introduce_sana=True).startswith("This is Arjun, a virtual recruiter.")
+    assert state.gate_prompt(clarification=True, introduce_sana=True).startswith("This is Arjun.")
     state.phase = "availability"
     assert "position." in state.gate_prompt()
     assert "Aira" not in state.gate_prompt(clarification=True, explain_purpose=True)
     assert json.loads(state.context(0))["verified_organization"] is None
     assert interview_spoken_wording("I'm an AI assistant from Aira Lexo. What did you deploy?") == "What did you deploy?"
-    assert interview_spoken_wording("I'm an AI interviewer for this AI interview.") == (
-        "I'm a virtual recruiter for this interview."
-    )
+    assert interview_spoken_wording("I'm an AI interviewer for this AI interview.") == ""
 
 
 @pytest.mark.parametrize(("participation", "clarification"), [

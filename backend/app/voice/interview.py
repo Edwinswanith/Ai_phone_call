@@ -60,7 +60,7 @@ IDENTITY_SELF_INTRO = re.compile(
 IDENTITY_SPEAKER_ENDING = re.compile(r" (?:speaking(?: here)?|here)$")
 IDENTITY_CALLER_QUESTION = re.compile(r"(?:hello )?who (?:is|s) (?:this|calling)(?: please)?")
 AUTOMATION_QUESTION = re.compile(
-    r"(?:are you (?:an? (?:ai(?: assistant| interviewer| recruiter)?|bot|robot|virtual recruiter|real person)|human|automated)|"
+    r"(?:are you (?:an? (?:ai(?: assistant| interviewer| recruiter)?|bot|robot|virtual\s+recruiter|real person)|human|automated)|"
     r"is this (?:an? )?(?:automated|ai) call|(?:am i|are we) (?:talking|speaking) (?:to|with) (?:a human|a bot|a real person))"
     r"(?: please)?"
 )
@@ -260,25 +260,65 @@ ROLE_QUESTION = re.compile(
     r"\bwhat (?:is|s) (?:the |this )?(?:exact )?(?:role|position|job) (?:about|for)\b|"
     r"\b(?:explain|describe) (?:the |this )?(?:role|position|job)(?: first| please)?$"
 )
+ROLE_OVERVIEW_QUESTION = re.compile(
+    r"\b(?:(?:explain|describe|tell me (?:more )?about) (?:the |this )?(?:role|position|job)"
+    r"(?: and (?:its |the |job )?responsibilities)?(?: first| please)?$|"
+    r"(?:what (?:are|would be) (?:the |my )?(?:main )?)?(?:duties|responsibilities)"
+    r" (?:of|for|in) (?:the |this )?(?:role|position|job)\b)"
+)
 CALL_PURPOSE_QUESTION = re.compile(
     r"\b(?:what (?:is|s) (?:this |the )?call (?:about|for|purpose)|(?:what (?:is|s) )?(?:this|the) call purpose|"
     r"why (?:are you|have you) calling|purpose of (?:this|the) (?:call|screening|interview))\b"
+)
+PERFORMANCE_QUESTION = re.compile(
+    r"(?:how (?:did i (?:do|perform)(?: (?:in|on) (?:this|the) (?:interview|call|screening))?|"
+    r"(?:was|is) my (?:performance|interview|screening|interview performance)"
+    r"(?: (?:in|on|during) (?:this|the) (?:interview|call|screening))?(?: so far)?|"
+    r"do you think i did)|did i (?:do well|perform well)(?: in (?:this|the) interview)?|"
+    r"(?:(?:can|could|would) you (?:give|share|tell) (?:me )?(?:some |any |your )?|"
+    r"(?:(?:may|can|could) i (?:get|have|know)) (?:some |any )?|"
+    r"what (?:is|s) (?:your |the )?)(?:feedback(?: (?:on|about) (?:my |this |the )?(?:performance|interview|answers?|call))?|"
+    r"(?:my |the )?(?:interview )?(?:score|rating|marks)|(?:my |the )?interview performance)|"
+    r"(?:what (?:is|s)|may i know) my (?:score|rating|performance|marks)|"
+    r"(?:can|could|would) you (?:rate|score) (?:me|my (?:answers?|performance|interview))|"
+    r"(?:(?:what (?:is|s)|can you (?:give|share|tell) me) (?:the |a |your )?)"
+    r"(?:conclusion|assessment|feedback) (?:on|about|of|for) my (?:interview |screening )?performance)"
+)
+REMAINING_TIME_QUESTION = re.compile(
+    r"(?:how (?:much (?:time )?(?:(?:is )?(?:left|remaining)|(?:do we|do you|do i) have(?: left)?)|"
+    r"many minutes (?:are left|remain|do we have left)|longer(?: (?:will|does) (?:this(?: call| interview)?|it|the interview) take)?)|"
+    r"is there much time left)(?: now| please)?"
+)
+ELAPSED_TIME_QUESTION = re.compile(
+    r"how long (?:have we been (?:talking|on (?:this|the) call)|has (?:this|the) (?:call|interview) been going)(?: now| please)?"
 )
 
 
 def interview_fact_question(text: str) -> str | None:
     words = normalized(text)
+    request = re.sub(r"^(?:(?:sorry|so|okay|well|and|please) )+", "", words).removesuffix(" please")
+    if PERFORMANCE_QUESTION.fullmatch(request):
+        return "performance_question"
+    if REMAINING_TIME_QUESTION.fullmatch(request):
+        return "remaining_time_question"
+    if ELAPSED_TIME_QUESTION.fullmatch(request):
+        return "elapsed_time_question"
     if COMPANY_QUESTION.search(words):
         return "company_question"
+    if ROLE_OVERVIEW_QUESTION.search(words):
+        return "role_overview_question"
     if ROLE_QUESTION.search(words):
         return "role_question"
     if CALL_PURPOSE_QUESTION.search(words) or PURPOSE_QUESTION.fullmatch(words):
         return "purpose_question"
     if AUTOMATION_QUESTION.fullmatch(words):
         return "automation_question"
-    if re.fullmatch(r"(?:so )?(?:is (?:this|the) (?:screening|interview|call) (?:complete|finished|done)|"
-                    r"are (?:we|you) (?:done(?: done)?|finished|complete)(?: (?:with )?(?:your part|(?:the |this )?(?:screening|interview|call)))?)", words):
+    if re.fullmatch(r"(?:so )?(?:is (?:this|the) (?:screening|interview|call) (?:complete|finished|done|over)|"
+                    r"are (?:we|you) (?:done(?: done)?|finished|complete)(?: (?:with )?(?:your part|(?:the |this )?(?:screening|interview|call)))?)(?: now| already)?", words):
         return "screening_status_question"
+    if re.fullmatch(r"(?:what is|what s|what about) (?:the |this )?(?:(?:job|call|interview) )?conclusion"
+                    r"(?: of (?:this|the) (?:call|interview|screening))?", request):
+        return "job_conclusion_question"
     if IDENTITY_CALLER_QUESTION.fullmatch(words) or words in {"what s your name", "what is your name"}:
         return "who_is_calling"
     return None
@@ -305,7 +345,7 @@ def has_identity_qualification(words: str) -> bool:
                 or UNCERTAIN_GATE.search(words))
 
 
-SANA_SYSTEM_PROMPT = f"""You are {INTERVIEWER_NAME}, a warm. The opening already confirmed the intended candidate, introduced you and asked about participation. Continue the conversation without introducing yourself again. If asked who you are, answer briefly. Name the recruiting company only when verified_organization provides one. If asked whether you're human, say this is an automated call and you're the virtual recruiter. Keep internal tools, models and question generation out of ordinary dialogue. Keep technical terms when they are relevant to the job or the candidate's experience. In a local simulation, describe your role as part of the fictional practice interview. Never present yourself as human.
+SANA_SYSTEM_PROMPT = f"""You are {INTERVIEWER_NAME}. Conduct the screening in a warm, professional tone. The opening already confirmed the intended candidate, introduced you and asked about participation. Continue the conversation without introducing yourself again. If asked who you are, give your name and explain the purpose of the call without adding a role label for yourself. Name the recruiting company only when verified_organization provides one. If asked whether you're human, say this is an automated call. Keep internal tools, models and question generation out of ordinary dialogue. Keep technical terms when they are relevant to the job or the candidate's experience. In a local simulation, describe the interview as fictional practice. Never present yourself as human.
 
 Speak in relaxed, professional English and use natural contractions. Ask at most one clear, job-relevant question per turn. Aim for 8 to 18 words when practical and probe one action, decision or result at a time. Give the candidate room to explain. Pick up a concrete detail from their latest answer. If that detail gives you a natural way to explore next_jd_requirement or an evidence gap, take that route first. Keep the question grounded in details the candidate gave. Avoid assuming an implementation, incident or constraint they haven't mentioned. If time or coverage requires a new topic, pivot briefly. A mention, a hypothetical answer or an example you supplied needs supporting evidence of actual work.
 
@@ -352,22 +392,26 @@ MODEL_CLOSING = re.compile(
 )
 RECRUITING_AFFILIATION = re.compile(
     r"\b(?:calling|recruiting) (?:you )?(?:from|on behalf of) |"
-    r"\b(?:virtual recruiter|recruiting assistant) (?:at|from|for|with) |"
+    r"\b(?:virtual[\s-]+recruiter|recruiting assistant) (?:at|from|for|with) |"
     r"\b(?:our|the recruiting) company (?:is|name is) |\b(?:i|we) (?:work for|recruit for|represent) ", re.I,
 )
 
 
-def omit_live_transcription_aside(text: str) -> str:
+SPOKEN_SELF_LABEL = re.compile(r"\bvirtual[\s-]+recruiter\b", re.I)
+
+
+def omit_interview_asides(text: str) -> str:
     """Omit routine self-narration without affecting recording or retention notices."""
-    if not LIVE_TRANSCRIPTION_ASIDE.search(text):
+    patterns = (LIVE_TRANSCRIPTION_ASIDE, SPOKEN_SELF_LABEL, SELF_AI_ROLE)
+    if not any(pattern.search(text) for pattern in patterns):
         return text
     return " ".join(part for part in re.split(r"(?<=[.!?])\s+|\n+", text)
-                    if not LIVE_TRANSCRIPTION_ASIDE.search(part)).strip()
+                    if not any(pattern.search(part) for pattern in patterns)).strip()
 
 
 def interview_spoken_wording(text: str, *, organization: str | None = None) -> str:
     """Remove self-labels while preserving technical terms in the candidate's work."""
-    text = omit_live_transcription_aside(text)
+    text = omit_interview_asides(text)
     hide_brand = not (organization and APPLICATION_BRAND.fullmatch(organization))
     if (hide_brand and APPLICATION_BRAND.search(text)) or INTERVIEW_MECHANICS.search(text):
         sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
@@ -375,7 +419,6 @@ def interview_spoken_wording(text: str, *, organization: str | None = None) -> s
                         if not ((hide_brand and APPLICATION_BRAND.search(sentence)) or INTERVIEW_MECHANICS.match(sentence))).strip()
         if not text:
             return "I can talk through the role and your experience."
-    text = SELF_AI_ROLE.sub(r"\1a virtual recruiter", text)
     return CURRENT_AI_CALL.sub(lambda match: match[1].replace("is an ", "is a ") + match[2]
                               if match[2].lower() == "call" else match[1] + match[2], text)
 
@@ -668,13 +711,15 @@ def analyze_candidate_turn(text: str, *, low_confidence: bool = False, pending_q
             continue
         elif intent == "repeat":
             repeat = True
+        elif interview_fact_question(part):
+            questions.append(part)
         elif intent == "clarify":
             question_clarification = part
         elif intent == "skip":
             skip = True
         elif questions and words in {"do you know that", "do you know it", "can you tell me"}:
             continue
-        elif interview_fact_question(part) or candidate_question(part) or split_recruitment_request(part)[0] != "interview":
+        elif candidate_question(part) or split_recruitment_request(part)[0] != "interview":
             questions.append(part)
         else:
             statements.append(part)
@@ -1239,7 +1284,7 @@ class InterviewState:
         claimed = IDENTITY_SPEAKER_ENDING.sub("", claimed)
         return resembles_candidate(claimed, self.application.candidate_name)
 
-    def opening_answer(self, question: str) -> str:
+    def opening_answer(self, question: str, *, elapsed: float | None = None) -> str:
         organization = self.spoken_organization
         position_company = f" at {organization}" if organization else ""
         practice = self.local_microphone or self.personal_test
@@ -1254,29 +1299,50 @@ class InterviewState:
         if question == "screening_status_question":
             return ("We're at the part where you can ask questions about the role." if self.phase == "candidate_questions" else
                     "We're still in the screening.")
+        if question == "job_conclusion_question":
+            return "Are you asking whether this interview is finished or about the hiring decision?"
+        if question == "performance_question":
+            return "Thanks for asking. I can't give you a score or assess your performance on this screening call. The hiring team makes that assessment."
+        if question in {"remaining_time_question", "elapsed_time_question"}:
+            if elapsed is None:
+                return f"This screening is planned for about {self.duration_words()}."
+            if question == "elapsed_time_question":
+                return ("We've been on the call for less than a minute." if elapsed < 60 else
+                        f"We've been on the call for about {self.duration_words(round(elapsed))}.")
+            remaining = round(self.target_seconds - elapsed)
+            if remaining <= 0:
+                return "We've reached the planned interview time."
+            if remaining < 60:
+                return "There's less than a minute left in the planned interview time."
+            return f"We have about {self.duration_words(remaining)} left."
         if question == "company_question":
             if practice:
                 return f"{organization} is the company in this practice interview." if organization else "This is a practice interview."
             return (f"I'm calling on behalf of {organization}." if organization else
                     "I don't have a verified recruiting company to share for this screening.")
         if question == "who_is_calling":
-            introduction = ("I'm the virtual recruiter" if self.introduction_played else
-                            f"This is {INTERVIEWER_NAME}, a virtual recruiter")
-            affiliation = f" for a fictional interview{position_company}" if practice else ""
+            introduction = f"This is {INTERVIEWER_NAME}."
+            purpose = f" I'm calling for a practice interview{position_company}." if practice else ""
             if organization and not practice:
-                affiliation = f" calling on behalf of {organization}"
-            return f"{introduction}{affiliation}."
+                purpose = f" I'm calling on behalf of {organization}."
+            return f"{introduction}{purpose}"
         if self.identity != "confirmed_by_caller" and self.phase == "identity":
             return "I'm calling about a recruitment screening."
-        if question == "role_question":
+        if question in {"role_question", "role_overview_question"}:
+            if question == "role_overview_question" and self.topics:
+                topics = ", ".join(self.topics[:3])
+                return (f"This is a practice screening for a fictional {self.application.role} position{position_company}. "
+                        f"The screening covers {topics}." if practice else
+                        f"The screening is for the {self.application.role} role{position_company}. "
+                        f"We'll discuss your experience with {topics}.")
             return (f"This is a practice interview for a fictional {self.application.role} role{position_company}." if practice else
                     f"The screening is for the {self.application.role} role{position_company}.")
         purpose = (f"This is a practice interview for the {self.application.role} role{position_company}. " if practice else
                    f"I'm calling about the {self.application.role} role{position_company}. ")
         return f"{purpose}It takes about {self.duration_words()}."
 
-    def duration_words(self) -> str:
-        minutes, seconds = divmod(self.target_seconds, 60)
+    def duration_words(self, duration_seconds: int | None = None) -> str:
+        minutes, seconds = divmod(self.target_seconds if duration_seconds is None else duration_seconds, 60)
         duration = f"{minutes} minute{'s' if minutes != 1 else ''}"
         if seconds:
             duration += f" and {seconds} second{'s' if seconds != 1 else ''}"
@@ -1329,13 +1395,13 @@ class InterviewState:
         organization = self.spoken_organization
         position_company = f" at {organization}" if organization else ""
         if self.local_microphone or self.personal_test:
-            practice_intro = ("" if self.introduction_played else f"I'm {INTERVIEWER_NAME}, a virtual recruiter. ")
+            practice_intro = "" if self.introduction_played else f"I'm {INTERVIEWER_NAME}. "
             purpose = (f"{practice_intro}This is a practice interview for a fictional {self.application.role} position"
                        f"{position_company}.")
         elif self.introduction_played:
             purpose = f"I'm calling about your application for the {self.application.role} role."
         else:
-            purpose = (f"Hi, I'm {INTERVIEWER_NAME}, a virtual recruiter calling regarding your application "
+            purpose = (f"Hi, I'm {INTERVIEWER_NAME}. I'm calling about your application "
                        f"for the {self.application.role} position{position_company}.")
         return f"{purpose} {prefix}".strip()
 

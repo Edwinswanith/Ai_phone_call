@@ -91,7 +91,7 @@ class SimulatedCall:
         quiet = Mock(analyze_audio=AsyncMock(return_value=VADState.QUIET), cleanup=AsyncMock())
         monkeypatch.setattr(repo, "directory", lambda *_: [])
         monkeypatch.setattr("app.voice.mira_voice.SanaPlaybackVAD", lambda **_: quiet)
-        for name, value in {"gemini_client": lambda _: nullcontext(Mock()), "FluxSpeech": lambda _: nullcontext(Mock()),
+        for name, value in {"gemini_client": lambda _: nullcontext(Mock()), "MiraFlux": lambda _: nullcontext(Mock()),
                             "LiveGemini": lambda *_, **__: generate, "NovaStream": Recognition, "LiveSpeech": Speech,
                             "PhoneGemini": engine}.items():
             monkeypatch.setattr(f"app.api.mira_phone.{name}", value)
@@ -232,7 +232,7 @@ def test_booking_call_saves_playable_stereo_audio_and_conversation(recorded, mon
     trace = json.loads((folder / "conversation.json").read_text("utf-8"))["trace"]
     assert trace[0]["heard"] == turns[1]["text"] and trace[0]["sent_to_model"] == "The first time please"
     text = (folder / "conversation.txt").read_text("utf-8")
-    assert "Caller: Yes\n" in text and "Mira: Your appointment is confirmed. Is there anything else I can help with?\n" in text
+    assert "Caller: Yes\n" in text and "Mira: Done, " in text and "Anything else I can help you with?\n" in text
     assert summary["outcome"] == "booked" and summary["appointment_ids"] == [1] and summary["patient_id"]
     assert summary["hangup_cause"] == "Normal Hangup" and summary["recording"] == "mp3_ready" and not summary["errors"]
     assert CALLER not in (folder / "call.json").read_text("utf-8") and summary["caller_number"].endswith("211")
@@ -279,7 +279,7 @@ def test_interrupted_notice_is_repeated_before_anything_is_saved(recorded, monke
         call.wait(call.listening)
         call.hang_up()
     folder, _, summary = saved(settings)
-    assert call.spoken[1].startswith(NOTICE) and summary["turns_before_notice"] == 1
+    assert call.spoken[1].startswith(f"Hi! This is Mira from hospital reception. {NOTICE} ") and summary["turns_before_notice"] == 1
     assert "private words" not in (folder / "conversation.json").read_text("utf-8")
 
 

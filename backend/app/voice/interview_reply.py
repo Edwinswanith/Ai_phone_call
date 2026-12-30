@@ -49,7 +49,8 @@ ONBOARDING_QUESTION = re.compile(
 OUTCOME_QUESTION = re.compile(
     r"\b(?:what|how much|is|can you confirm|(?:may|can|could) i know)\b.{0,35}\b(?:the |my |this role's )?"
     r"(?:salary(?: range)?|starting pay|compensation package|package (?:for|of) (?:this|the) (?:role|roll))\b|"
-    r"\b(?:did|have|am|will)\s+i\b.{0,35}\b(?:shortlisted|selected|hired|passed the screening)\b", re.I,
+    r"\b(?:did|have|am|will)\s+i\b.{0,35}\b(?:shortlisted|selected|hired|passed the screening)\b|"
+    r"\b(?:what (?:is|s)|can you (?:confirm|share|tell me)) (?:the |my )?(?:hiring decision|candidacy outcome)\b", re.I,
 )
 RECRUITMENT_DOCUMENTS = re.compile(
     r"\b(?:will|would|can|could) (?:you|they|someone|anyone|the recruiter) "

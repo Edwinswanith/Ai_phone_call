@@ -489,10 +489,13 @@ class MongoMiraRepository:
                         raise MiraError("appointment_unavailable", "Reception can help with this booking.", 409)
                     if matches:
                         patient = matches[0]["id"]
+                        if matches[0].get("booked_by_other") and not contact.get("for_other"):
+                            db.update("patients", {"id": patient}, booked_by_other=False)
                     else:
                         patient = "P" + uuid4().hex[:12].upper()
                         db.add("patients", {"id": patient, "name": contact["name"],
-                                            "phone_number": contact["phone_number"]})
+                                            "phone_number": contact["phone_number"],
+                                            **({"booked_by_other": True} if contact.get("for_other") else {})})
                 for other in db.rows("appointments", {"patient_id": patient, "status": {"$ne": "cancelled"},
                                                      "id": {"$ne": identifier}}):
                     taken = self._slot(db, other["slot_id"])
@@ -506,7 +509,7 @@ class MongoMiraRepository:
                 booking = {"id": identifier, "patient_id": patient, "slot_id": target,
                            "status": "confirmed" if phone else "booked", "version": 1}
                 if contact:
-                    booking.update(patient_name=contact["name"], phone_number=contact["phone_number"])
+                    booking.update(patient_name=contact["name"], phone_number=contact["phone_number"], visit=contact.get("visit"))
                 db.add("appointments", booking)
             else:
                 status = "cancelled" if operation == "cancel" else (

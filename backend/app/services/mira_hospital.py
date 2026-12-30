@@ -271,7 +271,10 @@ class HospitalRead:
         doctor = self._doctors(doctor_id=slot["doctor_id"])[slot["doctor_id"]]
         patient = self._patients({row["patient_id"]})[row["patient_id"]]
         history = [_event(event, slots) for event in events]
-        return _appointment(row, slot, doctor, patient) | {"history": history}
+        visit = row.get("visit") or {}
+        # Health details are shown for the one appointment that is opened, never in lists or on the calendar.
+        return _appointment(row, slot, doctor, patient) | {"history": history, "visit": {
+            key: visit.get(key) for key in ("concern", "description", "duration", "notes", "recommended_department")}}
 
     def patients(self, query: str, cursor: str | None, limit: int) -> Document:
         term = query.strip().casefold()

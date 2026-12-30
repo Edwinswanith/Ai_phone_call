@@ -89,7 +89,7 @@ def identity_prefix(request: ConversationRequest, *, interview: bool = False) ->
         return None
     tamil_name = f"(?:{name}|ஐரா)" if request.agent_name == DEFAULT_AGENT_NAME else name
     tamil_company = f"(?:{company}|ஐராலெக்ஸோ|ஐராலெக்சோ)" if request.company_name == DEFAULT_COMPANY_NAME else company
-    role = (r"(?:virtual recruiter|AI (?:(?:voice|interview|recruitment(?: screening)?) )?(?:assistant|interviewer|recruiter|caller))"
+    role = (r"(?:virtual[\s-]+recruiter|AI (?:(?:voice|interview|recruitment(?: screening)?) )?(?:assistant|interviewer|recruiter|caller))"
             if interview else r"AI (?:voice )?assistant")
     affiliation_verbs = r"from|with|developed by|at|(?:calling )?on behalf of|representing" if interview else r"from|with|developed by"
     affiliation = rf"(?:{affiliation_verbs})\s+{company}"
