@@ -275,6 +275,7 @@ class PhoneVoice(MiraVoiceSession):
     unheard = 0
     hello_said = False  # Mira has answered their "Hi" during the opening message.
     opening_id: int | None = None  # The playback of the opening message, until the caller has heard it to its end.
+    sounds: tuple[int, str] = (0, "")  # The playback that carries a feeling, and that feeling.
     announcement: int | None = None  # The playback of "Your appointment is confirmed".
     said_goodbye = False  # Mira's farewell was spoken, and the caller has added nothing since.
     moment: int | None = None  # The playback of "One moment, please."
@@ -619,10 +620,14 @@ class PhoneVoice(MiraVoiceSession):
             await self.emit({"event": "announcement", "id": self.announcement})
         if not booked:
             self.announcement = None
-        if isinstance(self.tts, ExpressiveSpeech):
-            own_words = result.intent in {"reply", "phone_goodbye"} and not result.pending and not booked and NOTICE not in result.reply
-            self.tts.feeling = self.engine.feeling if own_words else ""
+        own_words = result.intent in {"reply", "phone_goodbye"} and not result.pending and not booked and NOTICE not in result.reply
+        self.sounds = self.playback_id + 1, result.feeling if own_words else ""
         await super()._speak(result, origin_at)
+
+    async def _stream(self, playback, text: str, attempt: int = 1) -> None:
+        if isinstance(self.tts, ExpressiveSpeech):  # A feeling belongs to one playback. "One moment, please" has none.
+            self.tts.feeling = self.sounds[1] if self.sounds[0] == playback.id else ""
+        await super()._stream(playback, text, attempt)
 
 
 class PhoneMedia:

@@ -235,10 +235,10 @@ class LiveGemini:
         self.timings = {}
         start = perf_counter()
         parts = []
-        usage = None
+        usage = blocked = finish = None
         try:
             date = datetime.now(KOLKATA).date().isoformat()
-            config = config.model_copy(update={
+            config = config.model_copy(update=self._thinking(config) | {
                 "max_output_tokens": 512,
                 "system_instruction": f"{config.system_instruction} Today in India is {date}. "
                                       "Quote clinic time in IST. Resolve relative dates only when unambiguous.",
@@ -250,7 +250,10 @@ class LiveGemini:
                 async for response in stream:
                     if response.usage_metadata:
                         usage = response.usage_metadata
+                    blocked = response.prompt_feedback or blocked
                     for candidate in (response.candidates or [])[:1]:
+                        if finish in {None, types.FinishReason.STOP}:  # A later chunk must not hide that something went wrong.
+                            finish = candidate.finish_reason or finish
                         if candidate.content:
                             received = candidate.content.parts or []
                             if received:
@@ -266,8 +269,16 @@ class LiveGemini:
         if any(part.function_call for part in parts):
             self.timings["gemini_function_complete_ms"] = (perf_counter() - start) * 1000
         return types.GenerateContentResponse(candidates=[
-            types.Candidate(content=types.Content(role="model", parts=parts)),
-        ])
+            types.Candidate(content=types.Content(role="model", parts=parts), finish_reason=finish),
+        ], prompt_feedback=blocked)
+
+    def _thinking(self, config) -> dict:
+        """The operator's thinking level for this model. A model without a known level keeps what the request asks for."""
+        level, source = self.settings.gemini_thinking()
+        level = level or self.settings.gemini_thinking_level
+        if config.thinking_config is None or not level:
+            return {}
+        return {"thinking_config": None if source == "provider_default" else types.ThinkingConfig(thinking_level=level.upper())}
 
 
 def gemini_client(settings: Settings):

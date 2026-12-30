@@ -160,6 +160,7 @@ class MiraTurn:
     metrics: dict[str, float] = field(default_factory=dict)
     tool_calls: list[dict[str, str]] = field(default_factory=list)
     public_query: dict | None = None
+    feeling: str = ""  # How this reply sounds. Only the model's own words have one.
 
 
 def clean_reply(text: str) -> str:
@@ -313,8 +314,13 @@ class MiraGemini:
     def spoken_reply(self, model: types.Content | None, replies: list[str], intent: str) -> str:
         return " ".join(dict.fromkeys(replies)) or CLARIFICATIONS["intent"]
 
+    def usable(self, response: types.GenerateContentResponse) -> bool:
+        """Whether a complete response can be used at all."""
+        return True
+
     async def _first_answer(self, contents, config) -> types.GenerateContentResponse | None:
         running: set[asyncio.Task] = set()
+        spoiled = False
         try:
             for attempt, limit in enumerate(self.plan_timeouts, 1):
                 running.add(asyncio.ensure_future(self.generate(contents, config)))
@@ -325,9 +331,14 @@ class MiraGemini:
                     for task in done:
                         error = task.exception()
                         if error is None:
-                            return task.result()
-                        if not isinstance(error, (TimeoutError, RuntimeError, OSError, ValueError)):
+                            if self.usable(task.result()):
+                                return task.result()
+                            spoiled = True  # A request that is still running may do better.
+                        elif not isinstance(error, (TimeoutError, RuntimeError, OSError, ValueError)):
                             raise error
+                if spoiled:  # Gemini did answer, so the same request is not sent again.
+                    self._record("gemini", "unusable_response")
+                    return None
                 self._record("gemini", "provider_unavailable" if attempt == len(self.plan_timeouts) else "retried")
             return None
         finally:

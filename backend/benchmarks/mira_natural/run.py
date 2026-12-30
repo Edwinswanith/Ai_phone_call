@@ -52,13 +52,16 @@ class Call:
     """One call through the real engine, voice session and Plivo media code of this version."""
 
     def __init__(self, tools, name):
-        from cases import CASES
+        from cases import CASES, REPAIRS
         self.t, self.name = tools, name
-        self.script, self.setup, self.check = CASES[name]
-        self.turns, self.model_input, self.proposed = [], [], []
+        self.script, self.setup, self.check = (CASES | REPAIRS)[name]
+        self.turns, self.model_input, self.proposed, self.heard, self.told = [], [], [], [], []
 
     async def generate(self, contents, config):
         self.requests += 1
+        self.asked_at = self.asked_at or perf_counter()
+        self.heard.append(contents[-1].parts[0].text)
+        self.told.append(config.system_instruction.partition("Right now: ")[2])
         self.model_input.append(len(config.system_instruction) + sum(len(part.text or "") for content in contents for part in content.parts or []))
         if self.setup.get("slow"):
             await asyncio.sleep(.03)
@@ -68,6 +71,9 @@ class Call:
                               for part in answer.candidates[0].content.parts or [] if part.function_call]
             return answer
         plan = self.plan or ("reply", {"text": "Could you tell me a little more?", "offered_slot_ids": []})
+        if plan[0] == "malformed":
+            from google.genai import types
+            return types.GenerateContentResponse(candidates=[types.Candidate(finish_reason="MALFORMED_FUNCTION_CALL")])
         self.proposed.append({"name": plan[0], "args": plan[1], "scripted": self.plan is not None})
         return self.t["function_reply"](plan)
 
@@ -132,7 +138,7 @@ class Call:
         for place, (text, plan, options) in enumerate(self.script):
             if options.get("gone"):
                 t["take"](docs, options["gone"])
-            self.plan, self.requests = plan, 0
+            self.plan, self.requests, self.asked_at = plan, 0, None
             frames.clear(), traces.clear(), prepared.clear(), self.synth.clear()
             before, tools = operations["n"], len(self.proposed)
             current = t["Utterance"](voice.turn_id + 1, generation=voice.playback_id)
@@ -172,6 +178,7 @@ class Call:
                 "intent": spoken["intent"], "feeling": getattr(engine, "feeling", ""), "controller": own, "spoken": spoken["text"], "pending": bool(spoken["pending"]),
                 "requests": self.requests, "database": operations["n"] - before, "voice_starts": len(self.synth),
                 "audio_messages": sum(message["event"] == "playAudio" for _, message in frames), "offered": [slot["id"] for slot in engine.state.slots],
+                "model_request_ms": (self.asked_at - started) * 1000 if self.asked_at else None, "tools_ms": spoken["metrics"].get("tools_ms"),
                 "decision_ms": (spoken_at - started) * 1000, "first_audio_ms": (first - started) * 1000 if first else None})
         await voice.stop()
         rows = docs.rows_by_name["appointments"]
@@ -344,18 +351,19 @@ def percentile(values, share):
 
 
 def main() -> None:
-    from cases import CASES, TIMED
+    from cases import CASES, REPAIRS, TIMED
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--worker"), options.add_argument("--baseline", default="HEAD"), options.add_argument("--candidate", default=str(BACKEND))
     options.add_argument("--latency", type=int, default=0), options.add_argument("--sheet"), options.add_argument("--json"), options.add_argument("--only", nargs="*")
     options.add_argument("--real-model", action="store_true"), options.add_argument("--run-approved", action="store_true")
+    options.add_argument("--repairs", action="store_true", help="the calls for the seven corrections of 30 December 2026, instead of the usual ones")
     options.add_argument("--most", type=int, default=0, help="the most real requests for each version")
     options = options.parse_args()
     if options.worker:
         return worker(options.worker, options.most)
-    names, most = options.only or list(CASES), 0
+    names, most = options.only or list(REPAIRS if options.repairs else CASES), 0
     if options.real_model:
-        most = options.most or 2 * sum(len(CASES[name][0]) for name in names)
+        most = options.most or 2 * sum(len((CASES | REPAIRS)[name][0]) for name in names)
         print(f"Real Gemini: at most {most} requests for each of 2 versions, about {2 * most * RUPEES_PER_REQUEST:.0f} rupees at most.")
         if not options.run_approved:
             return print("Nothing was sent. Add --run-approved once the owner has agreed to this amount.")
@@ -367,7 +375,7 @@ def main() -> None:
             results = {name: (old.ask(name), new.ask(name)) for name in names}
             show(results, old.about, new.about)
             if options.latency:
-                timing = latency(old, new, options.only or TIMED, options.latency)
+                timing = latency(old, new, options.only or (list(REPAIRS) if options.repairs else TIMED), options.latency)
             if options.sheet:
                 sheet(results, Path(options.sheet))
             if options.json:
@@ -410,14 +418,18 @@ def latency(old, new, names, count) -> dict:
     for name in names:
         for _ in range(3):
             old.ask(name), new.ask(name)
-        before, after = [], []
+        before, after, parts = [], [], {key: ([], []) for key in ("model_request_ms", "tools_ms")}
         for turn in range(count):
             for version, values in ((old, before), (new, after)) if turn % 2 else ((new, after), (old, before)):
                 last = version.ask(name)["turns"][-1]
                 values.append(last["first_audio_ms"] or last["decision_ms"])
+                for key, pair in parts.items():
+                    if last[key] is not None:
+                        pair[values is after].append(last[key])
         difference = [b - a for a, b in zip(before, after)]
         rows[name] = {"n": count, "before": [statistics.median(before), percentile(before, .95)], "after": [statistics.median(after), percentile(after, .95)],
-                      "difference": statistics.median(difference)}
+                      "difference": statistics.median(difference),
+                      **{key: [statistics.median(side) if side else None for side in pair] for key, pair in parts.items()}}
     print(f"\nLast turn, transcript accepted -> first outbound audio message, {count} pairs, milliseconds (transport proxy, not what a caller hears)")
     print(f"{'scenario':<26}{'before med':>11}{'p95':>8}{'after med':>11}{'p95':>8}{'paired diff':>13}")
     for name, row in rows.items():

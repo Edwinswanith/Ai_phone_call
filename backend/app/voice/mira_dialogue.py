@@ -40,9 +40,19 @@ _NUMBERED = re.compile(rf"\b(first|second|third|last|1st|2nd|3rd) {_THING}\b|\bt
                        r"\b(?:number|option) (one|two|three)\b")
 _BY_CLOCK = re.compile(rf"(?<!\ban )(?<!\ba )(?<!\bany )\b(earlier|later) one\b|\bthe (earlier|later|earliest|latest) (?:{_THING}|time)\b")
 _ALONE = re.compile(r"(?:(?:yes|yeah|haan|okay|ok|so|um|the|please|maybe|i'll take|i want|take) )*(first|second|third|last|earlier|later)(?: please)?")
-_ORDER = re.compile(r"\b(?:first|second|third|last|earlier|later)\b")
+ORDER = re.compile(r"\b(?:first|second|third|last|earlier|later)\b")
 _NOT_THAT = re.compile(r"\b(?:no|not|neither|don't|can't|cannot|other than|except|instead of)\b")
-ASKS_DETAIL = re.compile(r"^(?:(?:so|and|sorry|okay|um) )*(?:what|when|which|who|whom|tell me|say)\b|\bagain\b")
+_LEAD = r"^(?:(?:so|and|sorry|okay|ok|um|yes|yeah|ya|haan|ha|no|please|wait|actually|but) )*"  # "Okay, what was ..." agrees to nothing.
+# They want to hear something again: "could you repeat the second slot", "I didn't hear the first one".
+UNHEARD_IT = re.compile(r"\b(?:(?:didn't|did not|couldn't|could not) (?:\w+ )?(?:hear|catch|get)|(?:can't|cannot) (?:\w+ )?hear)\b")
+HEAR_AGAIN = re.compile(rf"{_LEAD}(?:(?:can|could|would|will) you )?(?:please |just |kindly )*repeat\b|\brepeat (?:that|it|the|those|please)\b|\b(?:say|tell)\b.*\bagain\b|{UNHEARD_IT.pattern}|"
+                        rf"{_LEAD}(?:what|which) (?:was|were) (?:that$|(?:the|those|these|that)(?: \w+)? (?:times?|slots?|options?|ones?|timings?)\b)")
+ASKS_DETAIL = re.compile(rf"{_LEAD}(?:(?:can|could|would|will) you (?:please |just |kindly )*)?(?:what|when|which|who|whom|tell me|say|remind me|let me know|(?:may|can) i know|i (?:want|would like) to know)\b|\bagain\b|{HEAR_AGAIN.pattern}")
+# An answer inside such a sentence: "what about the second one, that works for me". "Can you tell me if it is okay" has none.
+CHOOSES = re.compile(r"\b(?:book|take|i'll|i will|i want(?! to (?:know|hear))|i prefer|suits me|works for me)\b|"
+                     r"^(?!.*\b(?:if|whether)\b).*\b(?:it|that|one|slot|time) (?:works|(?:is|will be) (?:fine|good|okay|ok|perfect))\b")
+# "Not the first one" turns that one down. "No, the first one" does not.
+TURNS_DOWN = re.compile(rf"\b(?:not|don't (?:want|like|need)|except|other than) (?:the )?(?={ORDER.pattern})")
 
 
 def spoken_order(reply: str, slots: list[dict]) -> list[dict]:
@@ -63,7 +73,7 @@ def spoken_order(reply: str, slots: list[dict]) -> list[dict]:
 
 def pointed_at(words: str, slots: tuple[dict, ...]) -> list[dict] | None:
     """The offered times behind "the second one" or "the later one". Several when that is not clear, and None when nothing was pointed at."""
-    if _NOT_THAT.search(words) or len(set(_ORDER.findall(words))) > 1:  # "The first or the second one?"
+    if _NOT_THAT.search(words) or len(set(ORDER.findall(words))) > 1:  # "The first or the second one?"
         return None
     alone = _ALONE.fullmatch(words)
     said = {next(filter(None, match.groups())) for pattern in (_NUMBERED, _BY_CLOCK) for match in pattern.finditer(words)} | ({alone[1]} if alone else set())

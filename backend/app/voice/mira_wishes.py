@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from app.voice.mira_availability import DAY_NAMES, MONTHS
+from app.voice.mira_visit import DRUG
 
 HOURS = dict(zip("one two three four five six seven eight nine ten eleven twelve".split(), range(1, 13)))
 MINUTES = {"o'clock": 0, "oclock": 0, "fifteen": 15, "thirty": 30, "forty five": 45, "forty-five": 45}
@@ -25,6 +26,9 @@ _NOT_A_WISH = re.compile(
     r"(?:my|a|have|having) (?:\w+ )?(?:office|meeting|class|school|lunch|shift|work)|you (?:\w+ ){0,3}(?:say|said|saying|told|repeat\w*|gave|booked|offered)|"
     r"(?:i|we) (?:already )?(?:booked|had)|i (?:already )?have (?:an?|my|one) (?:\w+ )?(?:appointment|booking|visit)|"
     r"my (?:\w+ )?(?:appointment|booking|visit|slot) (?:is|was|at|on)|booked (?:it|an?))\b")
+# "I took my tablet at 12 AM", "my knee was hurting at 6": these times are history.
+_HISTORY_AT = re.compile(r"\b(?:(?:took|taken|swallowed)(?: \w+){0,3} (?:" + DRUG + r"|dose|one|it|them)|hurt|hurts|hurting|paining|vomited|fainted|came) (?:at|around|about|by|after|before|till|until)\s*$")
+_MIDNIGHT = re.compile(r"(?<!not )(?<!not at )\bmidnight\b")
 _NO = r"(?:neither|nor|not|no|don't|dont|doesn't|isn't|can't|cannot|won't|wouldn't|couldn't|never|without|except|instead of|other than|apart from)"
 _YES_AGAIN = re.compile(r"\b(?:i (?:want|need|asked|said|prefer|would|told)|i'd|give|make it|book|instead|rather|but|only|is (?:fine|okay|ok|good))\b")
 _NO_AFTER = re.compile(rf"^\W*(?:is |are |it's |its |also )?(?:{_NO}\b(?! (?:bad|a problem|an issue|problem|(?:at |on )?\d|{'|'.join(DAY_NAMES)}|tomorrow|today))|(?:(?:i am|i'm|we are) )?busy|(?:too|very|little|bit) (?:early|late)|difficult|impossible)")
@@ -97,7 +101,8 @@ def _plain(text: str) -> str:
 def _minutes(match: re.Match) -> int:
     hour, minute = int(match["hour"]) % 12, int(match["minute"] or match["spaced"] or 0)
     if match["half"]:
-        late = match["half"] == "p" or hour == 0  # Nobody visits at 12:30 at night. They mean half past noon.
+        # Nobody visits at 12:30 at night. They mean half past noon, unless they say midnight.
+        late = match["half"] == "p" or hour == 0 and not _MIDNIGHT.search(match.string)
     elif match["part"]:
         late = match["part"] != "morning"
     else:  # A clinic is open from eight in the morning until seven in the evening.
@@ -226,7 +231,7 @@ def read_wish(text: str, today: date) -> Wish:
         if times and not _TIME.search(clause) and _NONE_OF_THOSE.search(clause):
             refused.update(times)
             times = []
-        last, last_refused = 0, None
+        last, last_refused, history = 0, None, False
         for match in _TIME.finditer(clause):
             lead = clause[last:match.start()]
             plain_number = not (match["minute"] or match["spaced"] or match["half"] or match["clock"] or match["part"])
@@ -236,7 +241,8 @@ def read_wish(text: str, today: date) -> Wish:
                     clause[:match.start()]) and not re.match(r"\s*(?:onwards?|(?:or|and) \d)", clause[match.end():]):
                 continue
             minute = _minutes(match)
-            if _NOT_A_WISH.search(lead):
+            history = bool(_NOT_A_WISH.search(lead) or _HISTORY_AT.search(lead) or history and lead.strip() and _JOINED.fullmatch(lead))
+            if history:
                 pass
             elif asks := _DOCTOR_NOT_FREE.search(clause[:match.start()]):
                 after, before, times = (minute, None, []) if asks[1] == "after" else (None, minute, [])
