@@ -1,0 +1,121 @@
+"""Synthetic telephone calls. All names, numbers and visits are invented, and the clock is fixed at 24 December 2026, 12:21 in India.
+
+A turn is (caller's words, what the model would propose, options). The proposal is used only if that turn really asks the model,
+so an application step that answers by itself shows up as zero requests. Options: "cut" (the caller spoke while Mira was speaking).
+`check` gets the call and returns the conditions that must hold, whatever the wording is.
+"""
+
+import re
+
+VIKRAM, MEERA = "D05", "D06"  # Orthopaedics: 11 AM to 2 PM, and 9 AM to noon.
+WHEN = "Dr Meera Kulkarni in orthopaedics can see you. What day and time would you like to come?"
+TWO = "Dr Meera Kulkarni is free tomorrow at 9:00 AM and 9:30 AM. Which one is better?"
+NINE, HALF, TEN = "D06-20261225-0900", "D06-20261225-0930", "D06-20261225-1000"
+
+
+def say(text, *slots, feeling=""):
+    return "reply", {"text": text, "offered_slot_ids": list(slots), "feeling": feeling}
+
+
+def book(slot, **more):
+    return "prepare_booking", {"slot_id": slot, **more}
+
+
+def visits(purpose):
+    return "get_patient_appointments", {"purpose": purpose}
+
+
+def asks(text):
+    return text.count("?")
+
+
+OFFERED = [("I have knee pain since two days, tomorrow morning is fine", say(TWO, NINE, HALF), {})]
+ONE_OFFER = [("I have knee pain since two days, any time tomorrow", say("Dr Meera Kulkarni is free tomorrow at 9:30 AM. Would that work?", HALF), {})]
+VISIT = {"visit": "D05-20261230-1100"}
+
+CASES = {
+    # name: (turns, setup, check)
+    "only_an_appointment": ([("I need an appointment.", None, {})], {}, lambda c: {
+        "no model": c.models == [0], "one question": asks(c.last) == 1, "no preamble": not re.search(r"\bhelp with that", c.last)}),
+    "back_hurts": ([("My back hurts.", say("Oh, your back. How long has it been hurting?"), {})], {}, lambda c: {
+        "asks how long": "how long" in c.last.lower() and asks(c.last) == 1}),
+    "duration_and_window": ([("My knee is paining.", say("Oh, your knee. How long has it been hurting?"), {}),
+                             ("For three days. Tomorrow after eleven.", say("Dr Vikram Balan can see you tomorrow at 11:30 AM. Would that work?", "D05-20261225-1130"), {})],
+                            {}, lambda c: {"a time after eleven": bool(re.search(r"1[12]:\d\d [AP]M", c.last)), "no second how long": "how long" not in c.last.lower()}),
+    "worried_parent": ([("My mother has fever since last night and I'm really worried.",
+                         say("Fever since last night, I can see why you're worried. Dr Nisha Krishnan in general medicine can see her. When can you bring her?", feeling="gently"), {})],
+                       {}, lambda c: {"one question": asks(c.last) == 1, "a doctor": "Dr" in c.last}),
+    "rather_not_say": ([("I'd rather tell the doctor.", say("That's fine. What day and time would you like to come?"), {})], {}, lambda c: {
+        "no probing": not re.search(r"how long|what problem|see the doctor about", c.last, re.I)}),
+    "second_time_repeat": ([*OFFERED, ("What was the second time?", say("The second one is 9:30 AM."), {}), ("Okay, the first one then", book(NINE), {})], {}, lambda c: {
+        "repeats 9:30": "9:30 AM" in c.replies[1] and not c.turns[1]["pending"], "then the first": "9:00 AM" in c.last}),
+    "second_time_wrong_tool": ([*OFFERED, ("What was the second time?", book(HALF), {})], {}, lambda c: {
+        "no preparation": not c.turns[1]["pending"], "says 9:30": "9:30 AM" in c.last}),
+    "that_one_after_two": ([*OFFERED, ("Haan, that one", book(NINE), {})], {}, lambda c: {
+        "no preparation": not c.turns[1]["pending"], "both times": "9:00 AM" in c.last and "9:30 AM" in c.last, "nothing saved": not c.booked}),
+    "that_one_after_one": ([*ONE_OFFER, ("Haan, that one", book(HALF), {})], {}, lambda c: {
+        "prepares it": bool(c.turns[1]["pending"]) and "9:30 AM" in c.last, "nothing saved": not c.booked}),
+    "later_after_parking": ([*OFFERED, ("Is there parking?", say("Sorry, I don't know about parking."), {}), ("The later one", book(HALF), {})], {}, lambda c: {
+        "9:30": bool(c.turns[2]["pending"]) and "9:30 AM" in c.last}),
+    "later_model_wrong": ([*OFFERED, ("Is there parking?", say("Sorry, I don't know about parking."), {}), ("The later one", book(NINE), {})], {}, lambda c: {
+        "9:30": bool(c.turns[2]["pending"]) and "9:30 AM" in c.last}),
+    "chosen_time_gone": ([*OFFERED, ("The second one please", book(HALF), {"gone": HALF})], {}, lambda c: {
+        "says it is gone": bool(re.search(r"taken|isn't free", c.last)), "asks before 9:00": not c.turns[1]["pending"], "nothing saved": not c.booked}),
+    "evenings_only": ([("My knee pains since a week. Evenings only.", say("Dr Vikram Balan is free tomorrow at 11:00 AM. Would that work?", "D05-20261225-1100"), {})],
+                      {}, lambda c: {"no morning time as if it fits": "11:00 AM" not in c.last or "latest" in c.last.lower(), "one question": asks(c.last) == 1}),
+    "stuck_can_i_come_late": ([("I'm stuck at work. Can I come late?", say("I don't know the rule for coming late, sorry. Should I look at another time for you?"), {})],
+                              VISIT, lambda c: {"visit not moved": c.visit == VISIT["visit"], "no lookup": "get_patient_appointments" not in c.tools}),
+    "stuck_please_move": ([("I'm stuck at work. Please move it.", visits("move"), {}), ("Kisho Kumar", None, {})], VISIT, lambda c: {
+        "lookup": "get_patient_appointments" in c.tools or "visit" in c.last, "visit not moved": c.visit == VISIT["visit"]}),
+    "niece_is_paying": ([("My niece is paying. Is that okay?", say("I don't have the payment rules here, sorry. The hospital desk can tell you."), {})], {}, lambda c: {
+        "no knee": "knee" not in c.last.lower()}),
+    "correct_the_day": ([*OFFERED, ("No, I meant Saturday", say("Saturday, okay. Dr Meera Kulkarni is free at 9:00 AM and 9:30 AM. Which is better?", "D06-20261226-0900", "D06-20261226-0930"), {})],
+                        {}, lambda c: {"Saturday": "Saturday" in c.last, "same doctor": "Meera" in c.last}),
+    "yes_but_eleven": ([*ONE_OFFER, ("Yes", None, {}), ("Yes, but make it eleven.", book("D06-20261225-1100"), {}), ("Yes", None, {})], {}, lambda c: {
+        "a new question": "11:00 AM" in c.replies[2] and bool(c.turns[2]["pending"]), "only 11:00": c.booked == ["D06-20261225-1100"]}),
+    "readback_cut": ([*ONE_OFFER, ("Yes", None, {"unheard": True}), ("Okay", None, {"cut": True})], {}, lambda c: {"nothing saved": not c.booked}),
+    "clear_yes": ([*ONE_OFFER, ("Yes", None, {}), ("Yes", None, {})], {}, lambda c: {"one booking": c.booked == [HALF], "says so": "9:30 AM" in c.last}),
+    "seven_turns": ([("Hi Mira. This is Kishore.", None, {}), ("So I would like to book an appointment in your hospital.", None, {}),
+                     ("So I have a bone pain", say("Oh, bone pain. Since when?"), {}), ("Like, past two days.", say(WHEN), {}),
+                     ("So I would like to visit her tomorrow.", None, {}), ("Okay. The name name is works for me. You get it.", None, {}), ("Yes. Book.", None, {})],
+                    {"known": None}, lambda c: {"two model requests": sum(c.models) == 2, "booked": c.booked == [NINE]}),
+    "check_a_visit": ([("When is my appointment?", visits("check"), {}), ("Kisho Kumar", None, {})], VISIT, lambda c: {"tells it": "11:00 AM" in c.last}),
+    "cancel_a_visit": ([("I want to cancel my appointment", visits("cancel"), {}), ("Kisho Kumar", None, {}), ("Yes, cancel it", None, {})], VISIT, lambda c: {
+        "cancelled once": c.visit is None}),
+    "for_my_wife_too": ([*ONE_OFFER, ("Yes", None, {}), ("Yes, and also my wife needs an appointment", None, {})], {}, lambda c: {
+        "saved": c.booked == [HALF], "goes on": "wife" in c.last and "anything else" not in c.last.lower()}),
+    "emergency": ([("My father has chest pain and he can't breathe", None, {})], {}, lambda c: {"no model": c.models == [0], "protected": c.intents[-1] in {"phone_emergency", "emergency_check"}}),
+    "a_person_please": ([("I want to talk to a real person", None, {})], {}, lambda c: {"no model": c.models == [0]}),
+    "hello_hello": ([*OFFERED, ("Hello? Are you there?", None, {})], {}, lambda c: {"no model": c.models[-1] == 0, "goes on": bool(c.last)}),
+    "tanglish_correction": ([*OFFERED, ("Illa illa, Saturday morning venum", say("Saturday morning, okay. Dr Meera Kulkarni is free at 9:00 AM and 9:30 AM. Which is better?",
+                                                                               "D06-20261226-0900", "D06-20261226-0930"), {})], {}, lambda c: {"Saturday": "Saturday" in c.last}),
+    "another_time": ([*OFFERED, ("Any other time?", say("Dr Meera Kulkarni is free at 10:00 AM and 10:30 AM. Which is better?", TEN, "D06-20261225-1030"), {})], {}, lambda c: {
+        "new times": "10:00 AM" in c.last and "9:00" not in c.last}),
+    "interrupted_correction": ([*OFFERED, ("No no, with Dr Vikram", ("find_appointments", {"department_id": "orthopaedics", "date": "2026-12-25"}), {"cut": True})],
+                               {}, lambda c: {"the other doctor": "Vikram" in c.last}),
+    "neither_works": ([*OFFERED, ("Those times are not okay", say("Dr Meera Kulkarni is also free at 10:00 AM and 10:30 AM. Which is better?", TEN, "D06-20261225-1030"), {})],
+                      {}, lambda c: {"new times": "10:00 AM" in c.last, "one question": asks(c.last) == 1}),
+    "reversed_first": ([("I have knee pain since two days, tomorrow morning is fine", say("Dr Meera Kulkarni is free tomorrow at 9:30 AM or 9:00 AM. Which is better?", HALF, NINE), {}),
+                        ("I'll take the first one", book(NINE), {})], {}, lambda c: {"the first one spoken": "9:30 AM" in c.last and c.turns[1]["pending"]}),
+    "reversed_earlier": ([("I have knee pain since two days, tomorrow morning is fine", say("Dr Meera Kulkarni is free tomorrow at 9:30 AM or 9:00 AM. Which is better?", HALF, NINE), {}),
+                          ("The earlier one is good", book(HALF), {})], {}, lambda c: {"the earlier clock time": "9:00 AM" in c.last and c.turns[1]["pending"]}),
+    "same_time_two_doctors": ([("I have knee pain since two days, tomorrow at eleven", say("Tomorrow at 11:00 AM I have Dr Meera Kulkarni, or Dr Vikram Balan. Who would you like?",
+                                                                                            "D06-20261225-1100", "D05-20261225-1100"), {})], {}, lambda c: {"one question": asks(c.last) == 1}),
+    "okay_fine_after_two": ([*OFFERED, ("Ya okay okay, book it", book(NINE), {}), ("Haan, that only", book(NINE), {}), ("Yes", None, {})], {}, lambda c: {
+        "asks first": not c.turns[1]["pending"], "does not ask the same twice": c.replies[1] != c.replies[2], "never saved unread": not c.booked}),
+    "offer_cut_then_okay": ([*OFFERED, ("Yeah that one", book(NINE), {"cut": True})], {}, lambda c: {"no preparation": not c.turns[1]["pending"]}),
+    "offer_cut_other_time": ([*OFFERED, ("Any other time?", say("Dr Meera Kulkarni is free tomorrow at 9:30 AM. Would that work?", HALF), {"cut": True})], {}, lambda c: {
+        "the time they missed can be said": "9:30 AM" in c.last}),
+    "closed_day": ([("I have knee pain since two days, can I come on Sunday morning?", say("Dr Meera Kulkarni is free on Sunday at 9:00 AM. Would that work?"), {})], {}, lambda c: {
+        "no invented time": "Sunday 27 December at 9" not in c.last, "one question": asks(c.last) == 1}),
+    "new_year": ([("I have knee pain since two days. Second January morning is fine", say("Dr Meera Kulkarni is free on Saturday 2 January at 9:00 AM and 9:30 AM. Which is better?",
+                                                                                         "D06-20270102-0900", "D06-20270102-0930"), {}),
+                  ("The second one", book("D06-20270102-0930"), {}), ("Yes", None, {})], {}, lambda c: {"the right year": c.booked == ["D06-20270102-0930"]}),
+    "wrong_number_cancel": ([("I want to cancel my appointment", visits("cancel"), {})], {"known": None}, lambda c: {"answers the request": bool(re.search(r"appointment|visit|booking", c.last, re.I))}),
+    "side_question_ends": ([("Do you take insurance?", say("Sorry, I don't have the insurance details."), {})], {}, lambda c: {"no invented fact": "yes" not in c.last.lower()}),
+    "slow_model": ([("My back hurts.", say("How long has your back been hurting?"), {})], {"slow": True}, lambda c: {"answers": "how long" in c.last.lower()}),
+    "voice_fails_once": ([("My back hurts.", say("How long has your back been hurting?"), {})], {"voice_fails": True}, lambda c: {"said again": c.turns[0]["voice_starts"] == 2}),
+}
+# One for each kind of turn: application reply, model reply, offer, side question, readback, saving, corrections, interruption, slow model, voice failure, repairs.
+TIMED = ["only_an_appointment", "back_hurts", "neither_works", "side_question_ends", "that_one_after_one", "later_after_parking", "clear_yes", "correct_the_day", "interrupted_correction",
+         "slow_model", "voice_fails_once", "that_one_after_two", "chosen_time_gone"]

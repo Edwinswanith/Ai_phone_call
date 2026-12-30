@@ -25,7 +25,7 @@ def test_the_call_of_16_03_needs_the_model_only_twice(phone):  # noqa: F811
     talk = quick(phone, tell("Oh, I hope you feel better soon. Since when have you had this bone pain?"), tell(WHEN))
     replies = says(talk, "Hi Mira. This is Kishore.", "So I would like to book an appointment in your hospital.", "So I have a bone pain", "Like, past two days.",
                    "So I would like to visit her tomorrow.", "Okay. The name name is works for me. You get it.", "Yes. Book.")
-    assert replies[1] == f"Sure, I can help with that. {NEW}"
+    assert replies[1] == NEW
     assert replies[4] == "Tomorrow, Dr Meera Kulkarni is free at 9:00 AM and 9:30 AM. Which one suits you?"
     assert "Kishore" in replies[5] and "9:00 AM" in replies[5] and "shall I book" in replies[5]
     assert talk.booked() == ["D06-20261225-0900"] and talk.engine.generate.await_count == 2

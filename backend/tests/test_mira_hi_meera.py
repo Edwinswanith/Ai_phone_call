@@ -25,7 +25,7 @@ def test_the_call_of_16_36_runs_smoothly(phone):  # noqa: F811
     talk.engine.last_reply = "Hi! This is Mira from hospital reception. This call is recorded. How can I help you today?"
     replies = says(talk, "Hi, Meera.", "Hi, Meera.", "Hi, Meera. My name is Kishore.", "Okay. I want to book an appointment here.", "Like, I have a headache.")
     assert replies[:4] == ["Yes, I'm listening. How can I help you today?", "Yes, I can hear you. Please go ahead.",
-                           "Hi Kishore! How can I help you today?", f"Sure, I can help with that. {NEW}"]
+                           "Hi Kishore! How can I help you today?", NEW]
     assert talk.engine.generate.await_count == 1 and talk.engine.talk_doctor is None
 
 

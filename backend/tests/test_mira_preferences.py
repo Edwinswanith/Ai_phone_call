@@ -97,7 +97,7 @@ def test_hours_stay_true_later_in_the_call(phone):  # noqa: F811
 
 def test_mira_asks_which_hours_suit_after_a_refusal(phone):  # noqa: F811
     _, replies = run(phone, NINE, ELEVEN, lines=["I have bone pain. Can I come on Monday?", "Neither works for me."])
-    assert replies[1].endswith("what time suits you better?")
+    assert replies[1].endswith("is another time better?")
 
 
 # 4. Another doctor.

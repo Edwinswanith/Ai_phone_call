@@ -490,8 +490,10 @@ class PhoneVoice(MiraVoiceSession):
         await super().on_playback(message)
         if self.moment_over and self.playback is None and message.playback_id == self.moment:
             self.moment_over.set()
-        if playback and playback.pending and self.completed_playback_id == playback.id:
-            self.engine.heard_readback = playback.pending["readback"]
+        if playback and self.completed_playback_id == playback.id:
+            self.engine.played(playback.id)
+            if playback.pending:
+                self.engine.heard_readback = playback.pending["readback"]
 
     async def _waiting_for_caller(self) -> None:
         self._stop_waiting()
@@ -594,9 +596,9 @@ class PhoneVoice(MiraVoiceSession):
             self.database_retried = True
             result = replace(result, intent="database_retry",
                              reply="Sorry, that didn't go through, and nothing was changed. Could you say it once more?")
-        result = replace(result, reply=as_spoken(result.reply))
+        said, result = result.reply, replace(result, reply=as_spoken(result.reply))
         self.last_turn = result
-        self.engine.last_reply = result.reply
+        self.engine.speaking(said, result.reply, self.playback_id + 1)
         cut, self.engine.opening_cut = self.engine.opening_cut, None
         opened = result.intent == "greeting" or cut is not None
         self.opening_id = self.playback_id + 1 if opened else None

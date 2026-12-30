@@ -394,7 +394,7 @@ def test_times_are_spoken_naturally_and_counted_in_the_order_spoken(phone):  # n
     two_doctors(docs)
     engine = Caller(repo, docs).engine
     result, reply = engine._execute("find_appointments", SEARCH)
-    assert reply == ("I'm sorry you're feeling unwell. In General Medicine, I can offer Dr Asha Demo tomorrow, Thursday 24 December, "
+    assert reply == ("I'm sorry you're feeling unwell. In General Medicine, I can offer Dr Asha Demo tomorrow "
                      "at 10:00 AM or 10:30 AM, or Dr Ravi Khan at 10:30 AM. Which one suits you?")
     assert [slot["id"] for slot in result["slots"]] == [TEN, HALF_PAST, "D02-20261224-1030"]
     assert [slot["id"] for slot in engine.state.slots] == [TEN, HALF_PAST, "D02-20261224-1030"]
@@ -423,7 +423,7 @@ def test_a_named_doctor_gets_times_and_hours_not_a_directory_entry(phone):  # no
     engine.recognise()
     assert "D01 Dr Asha Demo, General Medicine" in engine.turn_config().system_instruction
     result, reply = engine._execute("search_doctors", {"query": "asha", "department": None})
-    assert reply.startswith("Dr Asha Demo is free tomorrow, Thursday 24 December, at 10:00 AM or 10:30 AM.") and result["slots"]
+    assert reply.startswith("Dr Asha Demo is free tomorrow at 10:00 AM or 10:30 AM.") and result["slots"]
     docs.rows_by_name["doctor_schedules"] = [
         {"doctor_id": "D01", "weekday": day, "opens": "09:00", "closes": "12:00"} for day in range(5)]
     assert "usually Monday to Friday from 9:00 AM to 12:00 PM" in engine._execute("get_doctor_details", {"doctor_id": "D01"})[1]
