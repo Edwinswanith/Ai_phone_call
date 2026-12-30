@@ -375,3 +375,40 @@ def test_the_model_learns_what_was_really_said(phone):  # noqa: F811
     reply = says(call, "Hi, can you tell me something?")[0]
     answer = call.engine.state.history[-1][-1].parts[0].function_response.response
     assert answer["spoken"] == reply and "Kisho" not in str(answer)
+
+
+# The evaluation with the real Gemini on 30 December 2026: mistakes that the application made or let through.
+
+ELEVEN = "That's alright. Tomorrow at 11:00 AM we have {} in general medicine or Dr Vikram Balan in orthopaedics. Which would you prefer?"
+
+
+@pytest.mark.parametrize(("written", "said"), [("Dr Nisha Malhotra", "Dr Nisha Krishnan"), ("Dr Nisha Krishnan", "Dr Nisha Krishnan"), ("Dr Nisha", "Dr Nisha")])
+def test_two_doctors_never_become_one_name(phone, written, said):  # noqa: F811
+    call = talk(phone, tell(ELEVEN.format(written), "D11-20261225-1100", "D05-20261225-1100"))
+    reply = asyncio.run(call.say("I need to see a doctor, but I don't want to say why. Tomorrow, eleven o'clock."))
+    assert f"{said} in" in reply and "Malhotra" not in reply
+
+
+def test_the_time_the_model_understood_survives_a_change_of_doctor(phone):  # noqa: F811
+    call = talk(phone, tell("Dr Dev Malhotra in general medicine can see you. When would you like to come?"),
+                tell("Dr Nisha Krishnan in general medicine is available at 1:30 PM on Saturday. Would that work?", "D11-20261226-1330"))
+    assert "1:30 PM" in says(call, "I have stomach pain since yesterday", "No no, not morning. The latest you have on Saturday.")[-1]
+
+
+def test_an_honest_answer_is_kept_when_the_offer_is_replaced(phone):  # noqa: F811
+    call = talk(phone, tell("We can book an orthopaedics visit for your knee. What day and time work for you?"),
+                tell("I don't have the fee details. For tomorrow morning, we have Dr Meera Kulkarni in Orthopaedics with slots open at 9:00 AM and 9:30 AM.",
+                     "D06-20261225-0900", "D06-20261225-0930"))
+    reply = says(call, "I have knee pain since three days.", "Tomorrow morning. And how much is the consultation fee?")[-1]
+    assert reply.startswith("I don't have the fee details.") and "9:00 AM" in reply and reply.count("I don't have") == 1
+
+
+def test_the_feeling_stays_with_her_own_words_and_never_moves_to_the_application(phone):  # noqa: F811
+    def feeling(text, *slots, words="I have knee pain since three days"):
+        call = talk(phone, ("reply", {"text": text, "offered_slot_ids": list(slots), "feeling": "calm"}))
+        reply = asyncio.run(call.say(words))
+        return reply, call.engine.feeling
+    reply, note = feeling("That sounds painful. Dr Meera Kulkarni in orthopaedics is free tomorrow at 9:00 AM. Would that work?", "D06-20261225-0900")
+    assert "That sounds painful." in reply and "9:00 AM" not in reply and note == "calm"  # She asks when first. Her own sentence stays.
+    reply, note = feeling("Dr Meera Kulkarni is free tomorrow at 9:00 AM. Would that work?", "D06-20261225-0900")
+    assert "Would that work" not in reply and note == ""
