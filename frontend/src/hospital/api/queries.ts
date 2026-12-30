@@ -24,6 +24,14 @@ export interface Appointment {
   starts_at: string
   ends_at: string
 }
+/** Why the patient is coming, as they told Mira. A detail they didn't give is null. */
+export interface VisitNote {
+  concern: string | null
+  description: string | null
+  duration: string | null
+  notes: string | null
+  recommended_department: string | null
+}
 export interface AppointmentEvent {
   id: number
   appointment_id: number
@@ -194,7 +202,7 @@ export const callQuery = (id: string) => queryOptions({
 export const appointmentQuery = (id: string) => queryOptions({
   queryKey: ['appointment', id],
   queryFn: ({ signal }) =>
-    request<Appointment & { history: AppointmentEvent[] }>(`${HOSPITAL}/appointments/${encodeURIComponent(id)}`, { signal }),
+    request<Appointment & { history: AppointmentEvent[]; visit?: VisitNote }>(`${HOSPITAL}/appointments/${encodeURIComponent(id)}`, { signal }),
   ...LIVE,
 })
 

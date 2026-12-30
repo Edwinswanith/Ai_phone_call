@@ -2,7 +2,7 @@ import type { AppointmentEvent, Call, CallEvent, CallOutcome, Status } from '../
 import { momentLabel } from './time'
 
 export const STATUS_LABELS: Record<Status, string> = {
-  booked: 'Not confirmed yet', confirmed: 'Confirmed', cancelled: 'Cancelled',
+  booked: 'Pending', confirmed: 'Confirmed', cancelled: 'Cancelled',
 }
 export const OPERATION_LABELS: Record<AppointmentEvent['operation'], string> = {
   book: 'Booked', reschedule: 'Rescheduled', cancel: 'Cancelled', confirm_existing: 'Confirmed',

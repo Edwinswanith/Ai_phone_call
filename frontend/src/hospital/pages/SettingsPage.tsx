@@ -55,7 +55,7 @@ function TransferForm({ initial, onSaved, onReload }: {
         <Input id="transfer-number" type="tel" inputMode="tel" autoComplete="off" maxLength={24}
           value={number} onChange={event => { setNumber(event.target.value); onSaved('') }}
           disabled={update.isPending} aria-describedby="transfer-format" />
-        <p id="transfer-format" className="text-xs text-muted-foreground">Enter an Indian mobile or landline number with +91 and 10 digits.</p>
+        <p id="transfer-format" className="text-xs text-muted-foreground">Enter the 10-digit mobile or landline number. +91 is added for you.</p>
       </div>
       {update.isError && <p role="alert" className="text-sm text-destructive">{update.error.message}</p>}
       <div className="flex flex-wrap gap-2">

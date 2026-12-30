@@ -44,7 +44,7 @@ function Grid({ caption, narrow, columns, times, onSlot, onAppointment }: Props 
       <thead>
         <tr>
           <th scope="col" className="sticky left-0 top-0 z-20 w-20 border-b border-r bg-card p-2 text-left text-xs font-medium text-muted-foreground">Time</th>
-          {columns.map(column => <th key={column.key} scope="col" className={cn('sticky top-0 z-10 border-b border-r bg-card p-2 text-left align-top font-medium', narrow ? 'min-w-24' : 'min-w-36')}>
+          {columns.map(column => <th key={column.key} scope="col" className={cn('sticky top-0 z-10 border-b border-r bg-card p-2 text-left align-top font-medium', narrow ? 'min-w-36' : 'min-w-44')}>
             {column.heading}
             {column.note && <span className="block text-xs font-normal text-muted-foreground">{column.note}</span>}
           </th>)}
@@ -57,12 +57,12 @@ function Grid({ caption, narrow, columns, times, onSlot, onAppointment }: Props 
           </th>
           {columns.map(column => {
             const cell = cellAt(column, minutes)
-            if (cell.kind === 'open' || cell.kind === 'appointment') return <td key={column.key} className="h-11 max-w-0 border-b border-r p-1">
+            if (cell.kind === 'open' || cell.kind === 'appointment') return <td key={column.key} className="h-14 max-w-0 border-b border-r p-1 align-top">
               <CellButton cell={cell} doctor={column.doctor} onSlot={onSlot} onAppointment={onAppointment} />
             </td>
             const { text, className } = cell.kind === 'blocked'
               ? { text: cell.reason === 'Leave' ? 'On leave' : cell.reason, className: 'bg-muted font-medium text-muted-foreground' } : PLAIN[cell.kind]
-            return <td key={column.key} className={cn('h-11 border-b border-r px-3 text-xs', className)}>
+            return <td key={column.key} className={cn('h-14 border-b border-r px-3 text-xs', className)}>
               {cell.kind === 'blocked' && <span className="sr-only">Blocked: </span>}
               {text}
             </td>
@@ -96,7 +96,7 @@ function Lists({ columns, times, onSlot, onAppointment }: Props & { times: numbe
   </div>
 }
 
-const BUTTON = 'flex h-9 w-full items-center gap-1.5 rounded-md border px-2 text-left text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
+const BUTTON = 'w-full rounded-md border px-2 text-left text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
 function CellButton({ cell, doctor, onSlot, onAppointment }: {
   cell: Extract<Cell, { kind: 'open' | 'appointment' }>
@@ -104,14 +104,17 @@ function CellButton({ cell, doctor, onSlot, onAppointment }: {
 } & Pick<Props, 'onSlot' | 'onAppointment'>) {
   const when = ({ starts_at }: Slot | Appointment) => `${doctor}, ${longDate(starts_at.slice(0, 10))}, ${timeLabel(starts_at)}`
   if (cell.kind === 'open') return <button type="button" aria-label={'Free, ' + when(cell.slot)} onClick={() => onSlot(cell.slot)}
-    className={cn(BUTTON, 'border-dashed bg-card font-normal text-primary hover:bg-accent')}>Free</button>
+    className={cn(BUTTON, 'h-12 border-dashed bg-card font-normal text-primary hover:bg-accent')}>Free</button>
   const { appointment } = cell
   const confirmed = appointment.status === 'confirmed'
   const Icon = confirmed ? CircleCheck : Clock
   return <button type="button" onClick={() => onAppointment(appointment.id)}
-    aria-label={`${appointment.patient.name}, ${STATUS_LABELS[appointment.status]}, ${when(appointment)}`}
-    className={cn(BUTTON, 'border-transparent text-white hover:opacity-90', confirmed ? 'bg-success' : 'bg-warning')}>
-    <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{appointment.patient.name}</span>
+    aria-label={`${appointment.patient.name}, ${confirmed ? STATUS_LABELS.confirmed : 'Not confirmed yet'}, ${when(appointment)}`}
+    className={cn(BUTTON, 'block space-y-0.5 border-transparent py-1.5 leading-snug text-white hover:opacity-90', confirmed ? 'bg-success' : 'bg-warning')}>
+    <span className="flex items-center gap-1"><Icon aria-hidden className="size-3.5 shrink-0" />{confirmed ? 'Booked' : 'Not confirmed yet'}</span>
+    <span className="block text-sm font-semibold wrap-break-word">{appointment.patient.name}</span>
+    <span className="block tabular-nums">{timeLabel(appointment.starts_at)}</span>
+    <span className="block wrap-break-word">{doctor}</span>
   </button>
 }
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { createQueryClient, type Appointment, type LiveCall, type Slot, type TransferSetting } from './api/queries'
+import { createQueryClient, type Appointment, type LiveCall, type Slot, type TransferSetting, type VisitNote } from './api/queries'
 import { HospitalApp } from './HospitalApp'
 import { cellAt, gridTimes } from './lib/schedule'
 import { addDays, clockLabel, isDate, istDate, istMinutes, istToday, weekday, weekOf } from './lib/time'
@@ -28,6 +28,7 @@ function book(target: Slot, id: number, name: string, status: Appointment['statu
   return appointment
 }
 
+let visits: Record<number, VisitNote | undefined>
 let slots: Slot[]
 let appointments: Appointment[]
 let failing: string
@@ -46,6 +47,7 @@ beforeEach(() => {
   slots = [slot('D01', DAY, '09:00', '09:30'), slot('D01', DAY, '09:30', '10:00'), slot('D01', DAY, '10:00', '10:30'),
     slot('D02', DAY, '09:00', '09:30'), slot('D02', DAY, '09:30', '10:00', 'blocked')]
   appointments = [book(slots[0], 11, 'Asha Demo', 'booked'), book(slots[3], 12, 'Ravi Demo', 'confirmed'), book(slots[2], 13, 'Ira Demo', 'cancelled')]
+  visits = { 11: { concern: 'Knee pain', description: 'Knee pain, especially while walking.', duration: '2 weeks', notes: null, recommended_department: 'Cardiology' } }
   failing = ''
   helpRequested = false
   live = { line_open: true, text_on: true, call: null }
@@ -82,7 +84,8 @@ beforeEach(() => {
         if (version !== transfer.version) return json({ detail: {
           code: 'settings_changed', message: 'The transfer setting changed. Reload it before saving.',
         } }, 409)
-        transfer = { number, version: version + 1, updated_at: 1893000000, updated_by: 'operator' }
+        // The server adds +91, as mira_transfer_settings.py does.
+        transfer = { number: number && '+91' + number.replace(/^\+91/, ''), version: version + 1, updated_at: 1893000000, updated_by: 'operator' }
       }
       return json(transfer)
     }
@@ -124,7 +127,7 @@ beforeEach(() => {
       { tool: 'get_available_slots', outcome: 'invalid_arguments', happened_at: 1893000080 },
     ] })
     const found = appointments.find(row => route === '/appointments/' + row.id)
-    return found ? json({ ...found, history: [
+    return found ? json({ ...found, visit: visits[found.id], history: [
       { id: 1, appointment_id: found.id, operation: 'book', source: 'mira', actor: null, old_starts_at: null, new_starts_at: DAY + 'T10:00:00+05:30', happened_at: 1893000000 },
       { id: 2, appointment_id: found.id, operation: 'reschedule', source: 'staff', actor: 'Front desk', old_starts_at: DAY + 'T10:00:00+05:30', new_starts_at: found.starts_at, happened_at: 1893000100 },
     ] }) : json({ detail: { code: 'appointment_unavailable', message: 'The appointment is unavailable.' } }, 404)
@@ -185,6 +188,20 @@ test('an appointment opens with its history and returns focus on close', async (
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Asha Demo/))
 })
 
+test('the panel shows why the patient is coming, and says what was not provided', async () => {
+  open('/calendar?date=' + DAY)
+  await userEvent.click(await button(/^Asha Demo/))
+  const summary = await screen.findByRole('region', { name: 'Patient Visit Summary' })
+  expect(within(summary).getByText('Asha Demo')).toBeTruthy()
+  for (const text of ['Knee pain', 'Knee pain, especially while walking.', '2 weeks']) expect(within(summary).getByText(text)).toBeTruthy()
+  expect(within(summary).queryByText('Additional notes')).toBeNull()
+  const details = screen.getByRole('region', { name: 'Appointment Information' })
+  for (const text of ['Dr Test Heart', 'Cardiology']) expect(within(details).getByText(text)).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(await button(/^Ravi Demo/)) // booked before reasons were saved
+  expect(within(await screen.findByRole('region', { name: 'Patient Visit Summary' })).getAllByText('Not provided').length).toBe(3)
+})
+
 test('a slot taken while its panel is open is marked', async () => {
   const client = open('/calendar?date=' + DAY)
   await userEvent.click(await button(/^Free, Dr Test Heart, .* 10:00 AM$/))
@@ -234,7 +251,8 @@ const talking = (): LiveCall => ({
 
 test('the first page shows booked and free times beside the current call', async () => {
   const client = open('/?date=' + DAY)
-  await button(/^Asha Demo, Not confirmed yet, Dr Test Heart, .* 9:00 AM$/)
+  const box = await button(/^Asha Demo, Not confirmed yet, Dr Test Heart, .* 9:00 AM$/)
+  expect(box.textContent).toBe('Not confirmed yetAsha Demo9:00 AMDr Test Heart')
   await button(/^Free, Dr Test Heart, .* 10:00 AM$/)
   expect(await screen.findByText(/^Waiting for a call/)).toBeTruthy()
   expect(screen.getByText('1 appointment booked. 2 free times left.')).toBeTruthy()
@@ -392,11 +410,12 @@ test('operator can save and turn off reception transfers', async () => {
   const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Reception number' })
   expect(field.value).toBe('+919876543210')
   await userEvent.clear(field)
-  await userEvent.type(field, '+912212345678')
+  await userEvent.type(field, '2212345678')
   await userEvent.click(await button('Save number'))
   expect(await screen.findByText('Transfer number saved.')).toBeTruthy()
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Reception number' })).value).toBe('+912212345678')
   const first = calls.find(call => call.init?.method === 'PUT')?.init
-  expect(JSON.parse(first?.body as string)).toEqual({ number: '+912212345678', version: 0 })
+  expect(JSON.parse(first?.body as string)).toEqual({ number: '2212345678', version: 0 })
   expect(new Headers(first?.headers).get('X-AiraLexo-Request')).toBe('dashboard')
   await userEvent.click(await button('Turn off transfers'))
   expect(await screen.findByText('Call transfers are off.')).toBeTruthy()

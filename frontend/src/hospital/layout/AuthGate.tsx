@@ -10,7 +10,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const session = useQuery(sessionQuery)
   if (session.isPending) return <p role="status" className="p-8 text-sm text-muted-foreground">Checking your sign-in…</p>
   if (!session.data) return <main className="mx-auto max-w-lg p-8">
-    <ErrorState title="Mira Hospital isn't available" error={session.error} onRetry={() => void session.refetch()} />
+    <ErrorState title="Apollo Hospital isn't available" error={session.error} onRetry={() => void session.refetch()} />
   </main>
   return session.data.authenticated ? children : <SignIn />
 }
@@ -31,7 +31,7 @@ function SignIn() {
       login.mutate(token.trim())
     }}>
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Mira Hospital</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Apollo Hospital</h1>
         <p className="mt-1 text-sm text-muted-foreground">Sign in to view appointments, doctors and AI calls.</p>
       </div>
       <label className="grid gap-1.5 text-sm font-medium">

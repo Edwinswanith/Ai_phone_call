@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { timeLabel } from '../lib/time'
 
 export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
-  useEffect(() => { document.title = title + ' · Mira Hospital' }, [title])
+  useEffect(() => { document.title = title + ' · Apollo Hospital' }, [title])
   return <header className="flex flex-wrap items-end justify-between gap-3">
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

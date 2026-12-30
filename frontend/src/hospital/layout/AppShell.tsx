@@ -30,8 +30,8 @@ export function AppShell() {
       document.getElementById('main')?.focus()
     }} className="sr-only z-50 bg-card p-3 focus:not-sr-only focus:fixed focus:left-2 focus:top-2">Skip to content</a>
     <header className="border-b bg-card">
-      <div className={cn('mx-auto flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3', wide ? 'max-w-7xl' : 'max-w-3xl')}>
-        <p className="font-semibold">Mira Hospital <span className="ml-1 text-xs font-normal text-muted-foreground">Test data</span></p>
+      <div className={cn('mx-auto flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3', wide ? 'max-w-384' : 'max-w-3xl')}>
+        <p className="font-semibold">Apollo Hospital <span className="ml-1 text-xs font-normal text-muted-foreground">Test data</span></p>
         <nav aria-label="Main" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
           {PAGES.map(({ to, label, Icon }) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cn(
             'flex items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -42,7 +42,7 @@ export function AppShell() {
         {logout.isError && <p role="alert" className="w-full text-xs text-destructive">Couldn't sign out. Try again.</p>}
       </div>
     </header>
-    <main id="main" tabIndex={-1} className={cn('mx-auto min-w-0 space-y-5 px-4 py-6 outline-none', wide ? 'max-w-7xl' : 'max-w-3xl')}><Outlet /></main>
+    <main id="main" tabIndex={-1} className={cn('mx-auto min-w-0 space-y-5 px-4 py-6 outline-none', wide ? 'max-w-384' : 'max-w-3xl')}><Outlet /></main>
     <RecordPanel />
   </div>
 }
