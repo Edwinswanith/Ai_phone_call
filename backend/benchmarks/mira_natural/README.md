@@ -9,6 +9,7 @@ $py = "..\..\backend\.venv-phase2\Scripts\python.exe"
 & $py -B -m benchmarks.mira_natural.run --baseline HEAD                      # words, actions, request counts
 & $py -B -m benchmarks.mira_natural.run --baseline HEAD --latency 100        # alternating timed pairs
 & $py -B -m benchmarks.mira_natural.run --baseline HEAD --sheet sheet.md     # blinded sheet for people to rate; key saved beside it
+& $py -B -m benchmarks.mira_natural.run --baseline HEAD --repairs            # the seven corrections of 30 December 2026, counted apart. Works with --latency too
 ```
 
 `--baseline` takes a git revision, or a folder that holds `app/` and `tests/`. Once this work is committed, use the commit before it instead of `HEAD`.

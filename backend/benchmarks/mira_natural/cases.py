@@ -119,3 +119,34 @@ CASES = {
 # One for each kind of turn: application reply, model reply, offer, side question, readback, saving, corrections, interruption, slow model, voice failure, repairs.
 TIMED = ["only_an_appointment", "back_hurts", "neither_works", "side_question_ends", "that_one_after_one", "later_after_parking", "clear_yes", "correct_the_day", "interrupted_correction",
          "slow_model", "voice_fails_once", "that_one_after_two", "chosen_time_gone"]
+
+# The seven corrections of 30 December 2026. They are counted apart from the calls above: `--repairs`.
+MALFORMED = ("malformed", None)  # Gemini answers, but with nothing that can be used.
+MOVE = [("When is my appointment?", visits("check"), {}), ("Kisho Kumar", None, {}), ("I want to reschedule it to 30 December, between 12 PM and 1 PM", visits("move"), {})]
+SECOND = ("prepare_rescheduling", {"appointment_id": 1, "slot_id": "D05-20261230-1230"})
+COLD = ("This cold is so bad my whole office is avoiding me.", say("Sounds like a busy office. How long have you had it?", feeling="amused"), {})
+HOW_LONG = say("How long has it been hurting?", feeling="gentle concern")
+
+REPAIRS = {
+    "midnight_symptom": ([("My knee started hurting at 12:30 AM.", say(WHEN), {})], {}, lambda c: {"kept as said": "12:30 AM" in c.heard[-1]}),
+    "midnight_visit": ([("My knee is paining, I want to come tomorrow at 12:30 AM.", say("Dr Vikram Balan is free tomorrow at 12:30 PM. Would that work?", "D05-20261225-1230"), {})],
+                       {}, lambda c: {"half past noon": "12:30 PM" in c.last}),
+    "duration": ([("My knee is paining.", HOW_LONG, {}), ("For three days.", say("Three days sounds painful. When would you like to come in?", feeling="gentle concern"), {})],
+                 {}, lambda c: {"asks when": "when" in c.last.lower()}),
+    "choose_second": ([*OFFERED, ("The second one please", book(HALF), {})], {}, lambda c: {"prepares it": bool(c.turns[1]["pending"]) and "9:30 AM" in c.last}),
+    **{f"repeat_second_{number}": ([*OFFERED, (words, book(HALF), {})], {}, lambda c: {"no preparation": not c.turns[1]["pending"], "says 9:30": "9:30 AM" in c.last})
+       for number, words in enumerate(("Could you repeat the second slot?", "Can you tell me the second time?", "Okay, what was the second time?"), 1)},
+    "move_a_visit": (MOVE, VISIT, lambda c: {"offers both": "12:00 PM" in c.last and "12:30 PM" in c.last, "visit not moved": c.visit == VISIT["visit"]}),
+    "parking_while_moving": ([*MOVE, ("Do you have parking?", say("Sorry, I don't know about parking."), {})], VISIT, lambda c: {
+        "one instruction": "call prepare_booking" not in c.told[-1] and "call prepare_rescheduling" in c.told[-1], "visit not moved": c.visit == VISIT["visit"]}),
+    "choose_while_moving": ([*MOVE, ("Do you have parking?", say("Sorry, I don't know about parking."), {}), ("The second one please", SECOND, {})], VISIT, lambda c: {
+        "asks to move": bool(c.turns[-1]["pending"]) and "12:30 PM" in c.last, "no new visit": not c.booked}),
+    "malformed": ([("My back hurts.", MALFORMED, {})], {}, lambda c: {"asks again": c.intents == ["model_retry"], "one request": c.models == [1]}),
+    "malformed_twice": ([("My back hurts.", MALFORMED, {}), ("My back hurts a lot.", MALFORMED, {})], {}, lambda c: {
+        "then hands over": c.intents == ["model_retry", "provider_recovery"], "one request each": c.models == [1, 1]}),
+    "only_a_note": ([("My knee is paining a lot.", say("[softly]"), {})], {}, lambda c: {"words, not a note": bool(c.last.strip()) and "[" not in c.last, "one request": c.models == [1]}),
+    "note_and_words": ([("My knee is paining a lot.", say("[softly] How long has it been hurting?"), {})], {}, lambda c: {"only the words": c.last == "How long has it been hurting?"}),
+    "wait_after_a_joke": ([COLD, ("For three days.", say(WHEN), {})], {"slow": True}, lambda c: {"answers": "?" in c.last}),
+    "expressive_reply": ([COLD], {}, lambda c: {"her own words": "busy office" in c.last}),
+    "readback_interrupted": ([*ONE_OFFER, ("Yes", None, {"unheard": True}), ("Yes", None, {"cut": True})], {}, lambda c: {"nothing saved": not c.booked}),
+}
