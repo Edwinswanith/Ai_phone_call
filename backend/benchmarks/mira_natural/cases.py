@@ -150,3 +150,38 @@ REPAIRS = {
     "expressive_reply": ([COLD], {}, lambda c: {"her own words": "busy office" in c.last}),
     "readback_interrupted": ([*ONE_OFFER, ("Yes", None, {"unheard": True}), ("Yes", None, {"cut": True})], {}, lambda c: {"nothing saved": not c.booked}),
 }
+
+SYMPTOM = ("My back pain got worse at 12:30 AM.", say("That sounds hard. How long have you had this pain?", feeling="gentle concern"), {})
+
+
+def nothing_prepared(c, *words):
+    return {"no preparation": not c.turns[-1]["pending"], "nothing saved": not c.booked, **{f"says {word}": word in c.last for word in words}}
+
+
+# The three corrections after those seven: times of the past, asking or refusing instead of choosing, and notes without words. Run with --edge-cases.
+EDGES = {
+    "symptom_time": ([SYMPTOM], {}, lambda c: {"kept as said": "12:30 AM" in c.heard[-1], "no visit time": "AM means" not in c.told[-1], "one request": c.models == [1]}),
+    "medical_range": ([("My knee was hurting from 1 AM to 3 AM.", say("Oh no. Since when does it hurt?"), {}),
+                       ("Since two days. Tomorrow.", say("Dr Meera Kulkarni is free tomorrow at 9:00 AM and 9:30 AM. Which one is better?", NINE, HALF), {})], {}, lambda c: {
+                           "kept as said": "1 AM to 3 AM" in c.heard[0], "no hours from it": "only after" not in c.told[-1] and "isn't free" not in c.last}),
+    "symptom_and_wish": ([("My pain started at 12:30 AM. Tomorrow after 11 AM is fine.", say("Dr Vikram Balan is free tomorrow at 11:30 AM. Would that work?", "D05-20261225-1130"), {})], {}, lambda c: {
+        "after eleven": bool(re.search(r"1[12]:\d\d [AP]M", c.last)), "not 12:30 PM": "12:30 PM" not in c.last}),
+    "wish_then_symptom": ([("I have back pain. I want to come tomorrow at 10 AM.", say("Oh, your back. How long has it been hurting?"), {}), SYMPTOM,
+                           ("Since two days.", book(TEN), {})], {}, lambda c: {"still 10 AM": "10:00 AM" in c.last, "not 12:30 PM": "12:30 PM" not in " ".join(c.replies)}),
+    "do_not_book_repeat": ([*OFFERED, ("Don't book the second one, just repeat it.", book(HALF), {})], {}, lambda c: nothing_prepared(c, "9:30 AM")),
+    "not_before_i_know": ([*OFFERED, ("Can you remind me of the second time before I book?", book(HALF), {})], {}, lambda c: nothing_prepared(c, "9:30 AM")),
+    "decide_later": ([*OFFERED, ("The second one is good, but I'll confirm later.", book(HALF), {}), ("Okay, book the second one", book(HALF), {})], {}, lambda c: {
+        "waits": not c.turns[1]["pending"], "then prepares": bool(c.turns[2]["pending"]) and "9:30 AM" in c.last}),
+    "clear_choice": ([*OFFERED, ("Can you book the second one?", book(NINE), {})], {}, lambda c: {"prepares it": bool(c.turns[1]["pending"]) and "9:30 AM" in c.last, "one request": c.models[-1] <= 1}),
+    "refuse_then_choose": ([*OFFERED, ("Don't book the first one. Book the second.", book(NINE), {})], {}, lambda c: {"prepares it": bool(c.turns[1]["pending"]) and "9:30 AM" in c.last}),
+    "offer_interrupted": ([*OFFERED, ("The second one", book(HALF), {"cut": True})], {}, lambda c: nothing_prepared(c, "?")),
+    "offer_not_confirmed": ([(*OFFERED[0][:2], {"unheard": True}), ("The second one", book(HALF), {})], {}, lambda c: nothing_prepared(c, "?")),
+    "feeling_and_words": ([SYMPTOM], {}, lambda c: {"her own words": c.last == SYMPTOM[1][1]["text"], "her feeling": c.turns[-1]["feeling"] == "gentle concern"}),
+    **{name: ([("My knee is paining a lot.", say(text, feeling="amused"), {})], {}, lambda c: {
+        "asks again": bool(re.search(r"\w", c.last)) and "missed that" in c.last, "no feeling": not c.turns[-1]["feeling"], "one request": c.models == [1], "one voice start": c.turns[-1]["voice_starts"] == 1})
+       for name, text in {"note_and_a_dot": "[softly].", "only_dots": "[softly] ...", "note_never_closed": "[softly", "note_in_a_note": "[[softly]]."}.items()},
+    "normal_readback": ([*ONE_OFFER, ("Yes", None, {}), ("Yes", None, {})], {}, lambda c: {"saved once": c.booked == [HALF], "no request": c.models[1:] == [0, 0]}),
+    "normal_move": ([*MOVE, ("The second one please", SECOND, {}), ("Yes", None, {})], VISIT, lambda c: {"moved": c.visit == "D05-20261230-1230", "no new visit": not c.booked}),
+    "provider_recovery": ([("My back hurts.", MALFORMED, {}), ("My back hurts a lot.", say("Oh, your back. How long has it been hurting?"), {})], {}, lambda c: {
+        "recovers": c.intents == ["model_retry", "reply"], "one request each": c.models == [1, 1]}),
+}

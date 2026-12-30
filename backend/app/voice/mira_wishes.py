@@ -22,13 +22,34 @@ _TIME = re.compile(
 _BARE_CUE = re.compile(r"\b(?:at|by|around|about|say|like|after|before|until|till|past|from|to|and|between|or|not|neither|nor|than|for|make it|want|prefer|book|only)\s+$")
 # A time in one of these is not a wish: "it started at 9", "I have office till 5", "why did you say 11".
 _NOT_A_WISH = re.compile(
-    r"\b(?:since|called|started|starts|starting|began|happened|yesterday|last night|slept|woke|wake up|ate|fell|leave|leaving|reach|train|bus|flight|"
+    r"\b(?:since|called|started|starts|starting|began|happened|yesterday|last night|slept|woke|wake up|ate|fell|(?<!taken )(?<!take )(?<!took )(?<!have )(?<!on )leave|leaving|reach|train|bus|flight|"
     r"(?:my|a|have|having) (?:\w+ )?(?:office|meeting|class|school|lunch|shift|work)|you (?:\w+ ){0,3}(?:say|said|saying|told|repeat\w*|gave|booked|offered)|"
     r"(?:i|we) (?:already )?(?:booked|had)|i (?:already )?have (?:an?|my|one) (?:\w+ )?(?:appointment|booking|visit)|"
     r"my (?:\w+ )?(?:appointment|booking|visit|slot) (?:is|was|at|on)|booked (?:it|an?))\b")
 # "I took my tablet at 12 AM", "my knee was hurting at 6": these times are history.
 _HISTORY_AT = re.compile(r"\b(?:(?:took|taken|swallowed)(?: \w+){0,3} (?:" + DRUG + r"|dose|one|it|them)|hurt|hurts|hurting|paining|vomited|fainted|came) (?:at|around|about|by|after|before|till|until)\s*$")
 _MIDNIGHT = re.compile(r"(?<!not )(?<!not at )\bmidnight\b")
+_NOT_NOON = re.compile(r"\bmidnight\W+(?:and )?not (?:at )?12:00 pm|\bnot (?:at )?12:00 pm\W+(?:but |i mean )?(?:at )?midnight\b")
+# "My back pain got worse at 12:30 AM", "from 1 AM to 3 AM my knee was hurting": what the body did, and when. In the part of a sentence that says so
+# no time is a wish. Every time is written as #### while the parts are told apart.
+_BODY = re.compile(
+    r"\b(?:\w*pain\w*|\w*aches?|aching|hurt\w*|sore\w*|fever\w*|temperature|cold|cough\w*|vomit\w*|nausea\w*|dizz\w*|gidd\w*|faint\w*|breath\w*|swell\w*|swollen|bleed\w*|"
+    r"burning|itch\w*|rash\w*|cramps?|numb\w*|weak\w*|migraine|injur\w*|accident|sick|unwell|sleep|asleep|awake|symptoms?|hospital|emergency|surgery|operat\w*|scan|severe|unbearable|worse|worst|bad|badly|" + DRUG + r")\b")
+_WAS = re.compile(r"\b(?:got|gets|getting|became|become|becomes|turned|went|goes|developed|felt|feel|feels|noticed|was|were|had|took|taken|came|comes|increased|increases|began|begins|"
+                  r"experienced|suffered|couldn't|could not|didn't|did not|worsened|kept|stayed|lasted|lasts|returned|spread|"
+                  rf"(?:take|takes|taking|use|using)(?: \w+){{0,3}} {DRUG})\b|\b(?:hurts|aches|pains)(?: \w+){{0,3}} (?:at|around|about|from|after|between) #|"
+                  r"\b(?:have|has|having|is|are)(?: \w+){0,5} (?:from|since) #")
+_HAPPENED = re.compile(r"\b(?:started|starts|began|begins|happened|worsened|woke|vomited|fainted|collapsed|fell|threw up|saw me|(?:was|got) (?:admitted|operated|treated))\b")
+_FITS = r"(?:is|are|will be|would be|should be|sounds|looks)(?: \w+)? (?:fine|okay|ok|good|great|better|best|possible|free|available|convenient|perfect)|works|(?:doesn't|don't|won't|will) work|work for|suits?"
+_FOR_A_VISIT = re.compile(rf"\b(?:{_FITS}|come|visit|see (?:the|a|dr|doctor)|meet|appointments?|book\w*|slots?|free|available|availability|tomorrow|prefer|please|give|make it|instead|i (?:want|need|can)|"
+                          r"(?:can|could|may|shall|should) (?:i|we|you)|i was (?:\w+ )?(?:hoping|thinking|planning|wondering)|(?:what|how) about)\b")
+_AT = r"(?:(?:at|around|about|by|from|between|after|before|till|until) )?"
+_NEW_PART = (rf"(?:and )?(?:(?:can|could|may|shall|should|will|would) (?:i|we|you)\b|i (?:want|need|can|will|would|prefer|am free)\b|i'(?:d|ll)\b|please\b|(?:day after )?tomorrow\b|"
+             rf"(?:is|are) (?:there(?! (?:from|since) #)|it|{_AT}#)|{_AT}#+(?: (?:to|till|until|and|or) #+)? (?:{_FITS})\b)")
+_PARTS = re.compile(rf"([.?!;,](?!\d)|\bbut\b|\bbecause\b|\bso\b(?= {_AT}#)|(?<=\s)(?={_NEW_PART})|(?<=# )(?=(?:my|the|his|her) (?:\w+ ){{0,2}}?{_BODY.pattern}))")
+_ONLY_WHEN = re.compile(r"[ ,]*(?:(?:and|on|at|around|about|exactly|by|from|between|after|before|to|till|until|today|yesterday|last|this|night|early|morning|evening|maybe|like|almost|nearly|it was|\w+day|#+)(?:[ ,]+|$))+")
+_AND_WHEN = re.compile(rf"\s*(?:and|then|again|also)(?: again| then)? {_AT}#+(?: (?:to|till|until|and) #+)?\s*")
+_IT_WAS = re.compile(rf"\s*(?:and )?(?:it|that|this) (?:was|started|happened|came|lasted) (?:\w+ )?{_AT}#")
 _NO = r"(?:neither|nor|not|no|don't|dont|doesn't|isn't|can't|cannot|won't|wouldn't|couldn't|never|without|except|instead of|other than|apart from)"
 _YES_AGAIN = re.compile(r"\b(?:i (?:want|need|asked|said|prefer|would|told)|i'd|give|make it|book|instead|rather|but|only|is (?:fine|okay|ok|good))\b")
 _NO_AFTER = re.compile(rf"^\W*(?:is |are |it's |its |also )?(?:{_NO}\b(?! (?:bad|a problem|an issue|problem|(?:at |on )?\d|{'|'.join(DAY_NAMES)}|tomorrow|today))|(?:(?:i am|i'm|we are) )?busy|(?:too|very|little|bit) (?:early|late)|difficult|impossible)")
@@ -108,6 +129,55 @@ def _minutes(match: re.Match) -> int:
     else:  # A clinic is open from eight in the morning until seven in the evening.
         late = hour < 8
     return (hour + 12 * late) * 60 + minute
+
+
+def _says_time(match: re.Match) -> bool:
+    """Whether this number is a clock time, and not "3 days"."""
+    if match["minute"] or match["spaced"] or match["half"] or match["clock"] or match["part"]:
+        return True
+    return bool(_BARE_CUE.search(match.string[:match.start()]) and not _UNIT.match(match.string[match.end():]))
+
+
+def _without_history(plain: str) -> str:
+    """The same text with the times of symptoms and medicines left blank. "At 2 AM my knee hurt. Can I come at 10 AM?" keeps only 10 AM."""
+    if not (_BODY.search(plain) or _HAPPENED.search(plain)):
+        return plain
+    marked = _TIME.sub(lambda match: "#" * len(match[0]) if _says_time(match) else match[0], plain)
+    if "#" not in marked:
+        return plain
+    parts = _PARTS.split(marked)  # Text and separator in turn. Joined, they are the whole text again.
+    past = [bool((_HAPPENED.search(part) or _BODY.search(part) and _WAS.search(part)) and not _FOR_A_VISIT.search(part)) for part in parts]
+    ill, kept, place = False, [], 0
+    for index, part in enumerate(parts):
+        end = place + len(part)
+        history = False
+        if index % 2 == 0 and "#" in part and not _FOR_A_VISIT.search(part):
+            after = parts[index + 1:index + 3]  # "At 12:30 AM, my knee started hurting": the time comes first.
+            history = (past[index] or index > 1 and past[index - 2] and parts[index - 1] in {"", ","} and bool(_AND_WHEN.fullmatch(part)) or ill and bool(_IT_WAS.match(part))
+                       or len(after) == 2 and after[0] in {"", ","} and past[index + 2] and "#" not in after[1] and not re.search(r"\bsince\b", after[1])
+                       and bool(_ONLY_WHEN.fullmatch(part)) and (after[0] == "" or not part.lstrip().startswith("#")))
+        past[index] = past[index] or history
+        ill = ill or bool(_BODY.search(part))
+        kept.append(" " * len(part) if past[index] else plain[place:end])
+        place = end
+    return "".join(kept)
+
+
+def about_visit(text: str) -> str:
+    """What the caller said, without the times of symptoms and medicines. Only for reading times: their own words are kept elsewhere."""
+    plain = _plain(text)
+    wanted = _without_history(plain)
+    return text if wanted == plain else wanted
+
+
+def nights_for_visit(text: str) -> dict[int, str]:
+    """Each "12:30 AM" that is about a visit, as the noon time that is meant: {750: "12:30"}."""
+    plain, found, last = _without_history(_plain(text)), {}, 0
+    for match in _TIME.finditer(plain):
+        lead, last = plain[last:match.start()], match.end()
+        if match["half"] == "a" and int(match["hour"]) == 12 and not _NOT_A_WISH.search(lead) and not _HISTORY_AT.search(lead):
+            found[_minutes(match)] = match["hour"] + (f":{match['minute'] or match['spaced']}" if match["minute"] or match["spaced"] else "")
+    return found
 
 
 def read_days(text: str, today: date) -> list[tuple[int, int, date]]:
@@ -196,9 +266,9 @@ def read_visit_time(text: str, today: date) -> tuple[frozenset[date], int | None
 
 def read_wish(text: str, today: date) -> Wish:
     """The times and days the caller asks for in one turn. Later words win over earlier ones."""
-    plain = _plain(text)
+    plain = _without_history(_plain(text))
     times: list[int] = []
-    refused: set[int] = set()
+    refused: set[int] = {720, 750} if _NOT_NOON.search(plain) else set()  # They corrected it, so half past noon is wrong too.
     days: list[date] = []
     refused_days: set[date] = set()
     after = before = None

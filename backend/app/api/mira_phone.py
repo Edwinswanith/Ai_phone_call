@@ -30,7 +30,7 @@ from app.voice.mira_delivery import as_spoken
 from app.voice.mira_expressive import ExpressiveSpeech
 from app.voice.mira_hearing import HEALTH_TERMS, from_word_list
 from app.voice.mira_phone_identity import (
-    CLOCK, EMERGENCY, EMERGENCY_GUIDANCE, INTRODUCTION, NAME_GIVEN, NOT_CAUGHT, SHORT_INTRO, PhoneGemini, agrees, clean_reply, clock_time,
+    CLOCK, EMERGENCY, EMERGENCY_GUIDANCE, INTRODUCTION, MISSED, NAME_GIVEN, NOT_CAUGHT, SHORT_INTRO, PhoneGemini, agrees, clean_reply, clock_time,
     introduced_name, plain_introduction, spoken_name, spoken_question,
 )
 from app.voice.mira_providers import (
@@ -562,9 +562,12 @@ class PhoneVoice(MiraVoiceSession):
             self.engine.unconfirmed = True
         if self.moment_over:
             self.moment_over.set()
+        playing = self.playback.id if self.playback is not None else None
         await super().speech_start()
         if during_moment and self.input:
             self.input.barged_in = False  # They went on speaking. They did not interrupt an answer.
+        elif playing is not None and self.input and self.input.barged_in:
+            self.engine.interrupted(playing)
 
     async def stop(self) -> None:
         self._stop_waiting()
@@ -592,6 +595,8 @@ class PhoneVoice(MiraVoiceSession):
             with suppress(TimeoutError):  # Don't cut "One moment, please" in half.
                 await asyncio.wait_for(self.moment_over.wait(), 1.8)
         self.moment = self.moment_over = None
+        if not any(map(str.isalnum, result.reply)):  # Marks alone are silence to the caller, in every voice.
+            result = replace(result, reply=MISSED, feeling="")
         if result.intent == "database_busy" and not self.database_retried:
             # MongoDB rolled the change back, so nothing was saved and the caller can simply try again.
             self.database_retried = True

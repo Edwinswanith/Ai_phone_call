@@ -30,7 +30,9 @@ from app.services.mira_safety import (
 )
 from app.services.mira_transfer_settings import INDIAN_PHONE
 from app.voice.mira_availability import DAY_NAMES, MONTHS, best_slot, disproof, minutes, spoken_dates
-from app.voice.mira_dialogue import ASKS_DETAIL, CHOOSES, HEAR_AGAIN, ORDER, TURNS_DOWN, UNHEARD_IT, Offer, Question, pointed_at, spoken_order
+from app.voice.mira_dialogue import (
+    ASKS_DETAIL, CHOOSES, HEAR_AGAIN, ORDER, TURNS_DOWN, UNHEARD_IT, Decision, Offer, Question, decide, pointed_at, spoken_order,
+)
 from app.voice.mira_hearing import likely_doctors, likely_name, likely_time
 from app.voice.mira_expressive import feeling_note, split_notes
 from app.voice.mira_prompt import PHONE_PROMPT
@@ -38,7 +40,7 @@ from app.voice.mira_recording import NOTICE, STOPPED
 from app.voice.mira_topics import relevant
 from app.voice.mira_visit import ASKS_REASON, DRUG, HOW_LONG, NOTE_CONFIG, checked_note, duration, note_request, rule_note, since_a_day, told_reason
 from app.voice.mira_voice import YES_WORDS
-from app.voice.mira_wishes import ANOTHER_TIME, ANY_TIME, Wish, read_visit_time, read_wish
+from app.voice.mira_wishes import ANOTHER_TIME, ANY_TIME, Wish, about_visit, nights_for_visit, read_visit_time, read_wish
 
 logger = logging.getLogger(__name__)
 
@@ -339,6 +341,10 @@ DOCTOR_NAME = re.compile(r"\b(?:[Dd]r\.?|[Dd]octor)\s+([A-Z][a-z]+(?:\s+[A-Z][a-
 REFUSES = re.compile(r"\b(?:no|not|never|without|except|instead of|(?:do|does|did|ca|wo|would|could|is)n't|cannot|dont|cant)\b")  # "But" alone refuses nothing.
 ANY_DOCTOR = re.compile(r"\b(?:any|whichever|whoever|some) (?:\w+ )?(?:doctors?|dr|one is (?:fine|okay|ok))\b")
 # "Neither works for me", "those are not okay": the times that Mira has just offered.
+ASKS_IF_FREE = re.compile(r"\b(?:if|whether)\b.*\b(?:book|take|get|have|come|free|available|open|possible)\b|\b(?:still|is|are) (?:\w+ ){0,3}(?:free|available|open)\b")
+ASKS_WHO = re.compile(r"\b(?:who|whom|doctor|dr)\b")
+ASKS_WHICH_TIME = re.compile(r"\b(?:what|which|the|that) (?:\w+ )?(?:times?|timings?|slots?|options?)\b|^when (?:is|was) (?:it|that)\b|\b(?:was|is) (?:it|that)\b|\btell me$")
+NOT_THE_OFFER = re.compile(r"\b(?:hospital|clinic|open|opens|close|closes|other|another|else|different|more|fees?|cost|parking)\b")
 REJECTS_OFFER = re.compile(r"\b(?:neither|none)\b|\b(?:both|those|these|they|it|it's|that|that's|this|times?|slots?)\b(?: \w+){0,4}? (?:not|don't|doesn't|didn't|isn't|aren't|won't|can't|cannot|no)\b"
                            r"(?: \w+){0,2}? (?:works?|working|suits?|suitable|okay|ok|fine|good|possible|convenient|comfortable)\b|"
                            r"\b(?:can't|cannot|don't want to|won't) (?:come|make it|do it)(?: (?:at|on|in))? (?:that|those|these|then)\b")
@@ -360,6 +366,7 @@ ASKS_TO_BOOK = re.compile(r"(?:(?:(?:yes|yeah|yep|ok|okay|sure|so|please|then) )
 BOOK_THAT = re.compile(r"\b(?:shall|should|can|may) i (?:go ahead and )?book (?:that|it|this)(?: (?:one|time|slot))?(?: for you)?\?\s*$", re.I)
 SAYS_IT_SUITS = re.compile(r"\b(?:works?|okay|ok|fine|good|yes|yeah|take|book|suits?|comfortable|convenient|perfect)\b")
 ONLY_A_HELLO = re.compile(r"(?:(?:hi|hello|hey|hai|yes|yeah|namaste|mira|madam|ma'am|sir|there|good (?:morning|afternoon|evening)) ?)+")
+OR_NOT = re.compile(r"\bor not\b")  # "Is she good or not" asks, and refuses nobody.
 MISSED = "Sorry, I missed that. Could you say it once more?"
 RANGE_QUESTION = ("Would that work, or is another time better?", "Would one of those work, or is another time better?")
 OR_ANOTHER_TIME = re.compile(r"Would that work, or (?:is another time better|what time suits you better)\?$")  # A yes still answers it.
@@ -659,6 +666,7 @@ class PhoneGemini(MiraGemini):
         self.off_topic = 0  # Unrelated questions in a row.
         self.question: Question | None = None  # What the last reply asked.
         self.offer: Offer | None = None  # The times that wait for an answer.
+        self.said_id = self.heard_id = 0  # The last reply that was spoken, and the last one that was played to its end.
         self.asked_which = False
         self.open_offer = ""  # The offer that still waits for an answer, after a reply that did not ask again.
         self.farewell = False  # Mira's last words were a goodbye.
@@ -1085,7 +1093,7 @@ class PhoneGemini(MiraGemini):
         if ((self._asked("how_long") or self.awaiting == "reason" or since_a_day(text)) and not CHOOSES_DAY.search(clean_reply(text))
                 and not (self.awaiting == "reason" and only_a_time)):
             self.wish = wish = self._wish_after_duration(text)  # "From Monday", "Saturday I fell down": since when it hurts, and not which day they want.
-        if wish.names_time:
+        if wish.names_time and not self._only_repeats(text, wish):
             self.asked = replace(self.asked, times=wish.times, after=wish.after, before=wish.before)
         elif ANY_TIME.search(clean_reply(text)):
             self.when_asked = True  # They have no preference, so offering is right.
@@ -1097,6 +1105,10 @@ class PhoneGemini(MiraGemini):
         if wish.refused_times:  # "9 and 9:30 don't work" stays true for the rest of the booking, with every doctor and on every day.
             self.refused_slots |= {slot["id"] for slot in self.calendar if minutes(slot) in wish.refused_times}
             self.asked = replace(self.asked, times=tuple(time for time in self.asked.times if time not in wish.refused_times))
+
+    def _only_repeats(self, text: str, wish: Wish) -> bool:
+        """ "Was it 9:30 for the second one?" asks about an offered time. It is no new wish."""
+        return bool(self.offer and wish.times and {*wish.times} <= {minutes(slot) for slot in self.offer.slots} and decide(text).prepares_nothing)
 
     def _wish_after_duration(self, text: str) -> Wish:
         """ "For three days. Tomorrow after five.": the second half is a wish. A pain never began tomorrow."""
@@ -1123,7 +1135,7 @@ class PhoneGemini(MiraGemini):
             self.same_doctor = False
         elif other:
             self.same_doctor = True  # "No, I don't want another doctor" holds until they ask for one.
-        if len(named) == 1 and (not REFUSES.search(words) or offered and not named & offered and re.search(  # "No no, with Dr Vikram"
+        if len(named) == 1 and (not REFUSES.search(OR_NOT.sub("", words)) or offered and not named & offered and re.search(  # "No no, with Dr Vikram"
                 r"\b(?:with|see|want|prefer|meet|give me|i said|i meant) (?:dr |doctor )", words) and not re.search(
                 r"\b(?:not|don't|except|instead of|other than)\b(?: \w+){0,3} (?:dr|doctor)\b", words)):
             self.talk_doctor = next(iter(named))
@@ -1249,7 +1261,8 @@ class PhoneGemini(MiraGemini):
                 or not 2 <= len(self.state.slots) <= 3 or self.action or self.rescheduling or self.state.appointments or "?" in text or HEAR_AGAIN.search(words)
                 or not CLOCK.search(self.last_reply) or not SAYS_IT_SUITS.search(words) or NEGATION.search(words) or NOT_A_CHOICE.search(words)
                 or NAME_GIVEN.search(text) or PROBLEM.search(words) or SIDE_QUESTION.search(words) or OTHER_DOCTOR.search(words) or len(words.split()) > 14
-                or len({slot["starts_at"][:10] for slot in self.state.slots}) > 1 or len({slot["doctor_id"] for slot in self.state.slots}) > 1):
+                or len({slot["starts_at"][:10] for slot in self.state.slots}) > 1 or len({slot["doctor_id"] for slot in self.state.slots}) > 1
+                or decide(text).prepares_nothing or self._cut_off()):
             return None
         time = likely_time(words, [minutes(slot) for slot in self.state.slots])
         return next((slot for slot in self.state.slots if minutes(slot) == time), None)
@@ -1519,8 +1532,8 @@ class PhoneGemini(MiraGemini):
         day = (offered or free)[0]["starts_at"][:10]
         slots = [slot for slot in free if slot["starts_at"][:10] == day][:2]
         others = self._named_doctors(" ".join(DOCTOR_NAME.findall(reply))) - named
-        if not others and len(offered) >= min(2, len(slots)):
-            return None
+        if not others and (len(offered) >= min(2, len(slots)) or offered and {slot["doctor_id"] for slot in self.state.slots} == named):
+            return None  # This doctor's time is on offer already, so they are talking about the doctor and not choosing one.
         department = next((row.get("department") for row in self.schedule[0] if row["id"] in named), None)
         return {"slots": slots}, (f"Sure. {slots[0]['doctor']}{f', in {department},' if department else ''} is free "
                                   f"{spoken_slots(slots, self.repo.clock(), doctors=False)}. "
@@ -1602,7 +1615,8 @@ class PhoneGemini(MiraGemini):
     def _say_offer(self, result: dict, reply: str) -> tuple[dict, str]:
         if self._must_ask_when(result["slots"]):
             return self._ask_when(result["slots"])
-        if reply in self.heard_replies and result["slots"] and not self.rescheduling:
+        waits = decide(self.planned_text or "").prepares_nothing  # Then the times are only said, and nothing is made ready.
+        if reply in self.heard_replies and result["slots"] and not self.rescheduling and not waits:
             words = clean_reply(self.planned_text or "")
             if len(result["slots"]) == 1 and set(words.split()) & (YES_WORDS | {"book"}) and not REFUSES.search(words) and "?" not in (self.planned_text or ""):
                 self.state.slots = result["slots"]  # They answered. The final question comes next, and still needs its own yes.
@@ -1613,7 +1627,7 @@ class PhoneGemini(MiraGemini):
         self.state.slots, self.state.selected_slot = result["slots"], None
         if not self.rescheduling:
             self.state.selected_doctor = None
-        if self.wish.times and len(slots := result["slots"]) == 1 and not self._switches_doctor(slots) and self._fits(slots[0], self._whole_wish()):
+        if self.wish.times and not waits and len(slots := result["slots"]) == 1 and not self._switches_doctor(slots) and self._fits(slots[0], self._whole_wish()):
             # They named this time, so one final question is enough: "For Kisho, shall I book ... at 11:30 AM?"
             visits = self.state.appointments
             if not self.rescheduling:
@@ -1640,7 +1654,7 @@ class PhoneGemini(MiraGemini):
         """The offered time that a short answer names: "11:30 works for me", "I'll take the Wednesday one, 9 AM"."""
         words = clean_reply(text)
         if (not self.wish.times or self.rescheduling or self.state.appointments or self.action or "?" in text or len(words.split()) > 14
-                or HEAR_AGAIN.search(words) or NEGATION.search(words) or NOT_A_CHOICE.search(words)):
+                or HEAR_AGAIN.search(words) or NEGATION.search(words) or NOT_A_CHOICE.search(words) or decide(text).prepares_nothing):
             return None
         named = {word for name in DOCTOR_NAME.findall(text) for word in clean_reply(name).split()} & self.doctor_names
         picked = [slot for slot in self.state.slots[:3] if self._fits(slot, self.wish)
@@ -1680,7 +1694,7 @@ class PhoneGemini(MiraGemini):
         if kind == "unclear":  # Something is free, but not necessarily with the right kind of doctor.
             spoken = " ".join([*plain, "I do have open times then. What would you like to see the doctor about?"])
             return {"intent": "reply", "outcome": "unsupported", "spoken": spoken}, spoken
-        slot, asked = best_slot(kind, wrong, self.planned_text or "")
+        slot, asked = best_slot(kind, wrong, about_visit(self.planned_text or ""))
         self.state.slots, self.state.selected_slot = [slot], None
         if not self.rescheduling:
             self.state.selected_doctor = None
@@ -1881,14 +1895,20 @@ class PhoneGemini(MiraGemini):
         """The voice starts on this reply, in these words."""
         if self.question and self.question.reply and self.question.reply in said:
             self.question = replace(self.question, reply=spoken)
-        self.last_reply = spoken
+        self.last_reply, self.said_id = spoken, playback_id
         if self.offer and self.offer.delivery != "completed" and len(spoken_order(spoken, list(self.offer.slots))) == len(self.offer.slots):
             self.offer = replace(self.offer, playback_id=playback_id, delivery="queued")
 
     def played(self, playback_id: int) -> None:
         """The telephone company confirmed that this reply was played to its end. A late message about an older reply changes nothing."""
+        self.heard_id = playback_id
         if self.offer and self.offer.playback_id == playback_id and self.offer.delivery == "queued":
             self.offer = replace(self.offer, delivery="completed")
+
+    def interrupted(self, playback_id: int) -> None:
+        """The caller spoke while this reply was playing. A late "played" about it changes nothing any more."""
+        if self.offer and self.offer.playback_id == playback_id and self.offer.delivery == "queued":
+            self.offer = replace(self.offer, delivery="interrupted")
 
     def _offer_reached_them(self) -> bool:
         """Whether they heard the times on offer. After an interruption nobody knows how many of them."""
@@ -1904,15 +1924,26 @@ class PhoneGemini(MiraGemini):
         Returns the slot to prepare, or the short question to ask when two times still fit.
         """
         offer, text = self.offer, self.planned_text or ""
-        if asked := self._asked_about_offer(clean_reply(text)):
-            reply = ("That's " if len(asked) == 1 else "I have ") + f"{self._told_apart(asked, offer.slots)}."
-            return slot_id, ({"intent": "reply", "outcome": "said_the_time", "spoken": reply}, reply)
-        if (not self.planning or not offer or len(offer.slots) < 2 or self.held_slot or self.refused_readback
-                or (offer.operation, offer.for_other) != ("reschedule" if self.rescheduling else "book", self.for_someone_else)
-                or self.wish.names_time or self.wish.days or self._named_doctors(text)):
+        if not self.planning:
             return slot_id, None
-        words = clean_reply(text)
+        decision = decide(text)
+        current = self._offer_waits()
+        if current and (answer := self._about_the_offer(decision, slot_id)):
+            return slot_id, answer
+        if held := self._held_back(decision):
+            return slot_id, held
+        if not current or self.wish.names_time or self._changed_the_offer(offer):
+            return slot_id, None
+        words = clean_reply(decision.words if decision.kind == "choose" and ORDER.search(decision.words) else text)
         found = pointed_at(words, offer.slots)
+        if self._cut_off() and (found or not ANY_TIME.search(words)):  # Nobody knows which times they heard, so "the second one" may be another one for them.
+            said_again = 0 < self.heard_id == self.said_id != offer.playback_id and not self.barged_in  # "That's 9:30 AM." was heard to its end.
+            sure = found and len(found) == 1 and said_again and spoken_order(self.last_reply, found)
+            if not sure:
+                found = found or list(offer.slots)
+                return self._which_one(found, slot_id, f"Which one, {self._told_apart(found, found)}?" if len(found) > 1 else "")
+        if len(offer.slots) < 2 or not all(self.wish.accepts_day(date.fromisoformat(slot["starts_at"][:10])) for slot in offer.slots) or self._named_doctors(text):
+            return slot_id, None
         if (refusal := TURNS_DOWN.search(words)) and slot_id in {slot["id"] for slot in pointed_at(words[refusal.end():], offer.slots) or []}:
             return self._which_one([slot for slot in offer.slots if slot["id"] != slot_id][:1], slot_id)
         if found is None:
@@ -1935,20 +1966,71 @@ class PhoneGemini(MiraGemini):
         self._record("prepare_booking", "unclear_choice")
         return slot_id, ({"intent": "reply", "outcome": "unclear_choice", "spoken": reply}, reply)
 
-    def _asked_about_offer(self, words: str) -> list[dict]:
-        """The offered times that they only want to hear: "okay, what was the second one?". Asking never chooses, whatever the model prepares."""
+    def _offer_waits(self) -> bool:
+        """The times on offer are for this very request, and still wait for an answer."""
         offer = self.offer
-        if (not self.planning or not offer or self.held_slot or self.refused_readback or not ASKS_DETAIL.search(words) or CHOOSES.search(words)
-                or (offer.operation, offer.for_other) != ("reschedule" if self.rescheduling else "book", self.for_someone_else)
-                or self._changed_the_offer(offer)):
+        return bool(self.planning and offer and not self.held_slot and not self.refused_readback
+                    and (offer.operation, offer.for_other) == ("reschedule" if self.rescheduling else "book", self.for_someone_else))
+
+    def _cut_off(self) -> bool:
+        """The times on offer were spoken, and nobody confirmed that they were played to the end. A late message about them doesn't count."""
+        return bool(self.offer and self.offer.playback_id is not None and not self._offer_reached_them())
+
+    def _held_back(self, decision: Decision, action: str = "") -> tuple[dict, str] | None:
+        """ "Don't book it yet", "I'll decide later": whatever the model prepares, nothing is made ready. The times stay on offer."""
+        if decision.kind not in {"refuse", "wait"} and not (decision.kind == "ask" and decision.held):
+            return None
+        action = action or ("move it" if self.rescheduling else "book anything")
+        if ("cancel" in decision.held) != (action == "cancel it"):
+            return None  # "Don't cancel it" is about the visit, and not about a new time.
+        waiting = "Of course, take your time. Nothing is changed yet." if action != "book anything" else "Of course, take your time. Nothing is booked yet."
+        replies = [f"Okay, I won't {action}{'' if action == 'cancel it' else ' yet'}.", waiting]
+        reply = next((reply for reply in (replies if decision.kind != "wait" else replies[::-1]) if reply != self.last_reply), replies[0])
+        self._record("prepare", "held_back")
+        return {"intent": "reply", "outcome": "held_back", "spoken": reply}, reply
+
+    def _about_the_offer(self, decision: Decision, slot_id: str) -> tuple[dict, str] | None:
+        """The answer when they only ask about the offered times or turn one down. Asking never chooses, whatever the model prepares."""
+        offer = self.offer
+        if self._changed_the_offer(offer):
+            return None
+        if decision.kind == "refuse" and "cancel" not in decision.words:
+            refused = {slot["id"] for slot in pointed_at(" ".join(ORDER.findall(decision.words)), offer.slots) or []}
+            left = [slot for slot in offer.slots if slot["id"] not in refused and not self._refused(slot)]
+            if len(refused) != 1 or not left:
+                return None
+            return self._which_one(left, slot_id, f"Which one, {self._told_apart(left, left)}?" if len(left) > 1 else "")[1]
+        asked = self._asked_about_offer(clean_reply(self.planned_text or ""), decision)
+        if not asked:
+            if decision.kind == "ask" and decision.clear and not decision.held and not self.wish.names_time and slot_id in offer.ids:
+                return self._which_one(list(offer.slots), slot_id, "" if len(offer.slots) == 1 else f"Which one, {self._told_apart(offer.slots, offer.slots)}?")[1]
+            return None
+        times = self._told_apart(asked, offer.slots)
+        reply = ("That's " if len(asked) == 1 else "I have ") + f"{times}."
+        if len(asked) == 1 and ASKS_WHO.search(decision.words):
+            reply = f"That's {times}, with {asked[0]['doctor']}."
+        if len(asked) == 1 and ASKS_IF_FREE.search(decision.words):
+            if asked[0]["id"] not in {slot["id"] for slot in self.repo.open_slots()[1]}:
+                return self._just_taken(asked[0]["id"])
+            reply = f"Yes, {times} is free."
+        return {"intent": "reply", "outcome": "said_the_time", "spoken": reply}, reply
+
+    def _asked_about_offer(self, words: str, decision: Decision | None = None) -> list[dict]:
+        """The offered times that they only want to hear: "okay, what was the second one?"."""
+        offer, decision = self.offer, decision or decide(words)
+        if not self._offer_waits() or self._changed_the_offer(offer):
             return []
-        again = HEAR_AGAIN.search(words)
-        if self.wish.names_time:
-            return [slot for slot in offer.slots if self.wish.accepts_time(minutes(slot))] if again else []
+        if decision.kind == "ask" and decision.clear:
+            words = clean_reply(decision.words)
+        elif decision.prepares_nothing or decision.mixed and decision.kind == "choose" or not ASKS_DETAIL.search(words) or CHOOSES.search(words):
+            return []
+        about_it = decision.clear and ASKS_WHICH_TIME.search(words) and not NOT_THE_OFFER.search(words)
+        again = HEAR_AGAIN.search(words) or about_it
         words = UNHEARD_IT.sub(" ", words)
-        if found := pointed_at(words, offer.slots) or pointed_at(" ".join(ORDER.findall(words)), offer.slots):  # "Which one was the second?"
-            return found
-        return spoken_order(self.last_reply, list(offer.slots)) or list(offer.slots) if again else []
+        found = pointed_at(words, offer.slots) or pointed_at(" ".join(ORDER.findall(words)), offer.slots)  # "Which one was the second?"
+        if self.wish.names_time and not (found and decision.clear):
+            return [slot for slot in offer.slots if self.wish.accepts_time(minutes(slot))] if again or decision.clear else []
+        return found or (spoken_order(self.last_reply, list(offer.slots)) or list(offer.slots) if again else [])
 
     def _told_apart(self, slots: list[dict], among) -> str:
         """The offered times, with the doctor or the day only where they differ."""
@@ -2193,7 +2275,7 @@ class PhoneGemini(MiraGemini):
                         self.contact = name
                     return self._resume()
             elif self.awaiting == "reason":
-                if "?" in text or SIDE_QUESTION.search(words) or self.wish.names_time or self.wish.days or not (
+                if "?" in text or SIDE_QUESTION.search(words) or self.wish.names_time or self.wish.days or decide(text).prepares_nothing and not NO_IDEA.search(words) or not (
                         PROBLEM.search(words) or told_reason([(text, False)]) or KEEPS_PRIVATE.fullmatch(words) or len(words.split()) <= 3):
                     self.held_slot = self.action[1].get("slot_id")
                     self.action = self.awaiting = None
@@ -2486,8 +2568,9 @@ class PhoneGemini(MiraGemini):
             notes.append(f"Recognition was unsure of these words, so they may be wrong: {', '.join(unclear)}.")
         if sounds := likely_doctors(text, [doctor["name"] for doctor in self.schedule[0]]):
             notes.append("By sound, " + "; ".join(f"'{heard}' may be {doctor}" for heard, doctor in sounds) + ". Use it only if it fits.")
-        if self.wish.names_time and (night := MIDNIGHT.search(text)) and 720 + int(night[1][3:] or 0) in (*self.wish.times, self.wish.after, self.wish.before):
-            notes.append(f"For the visit, {night[1]} AM means {night[1]} PM.")
+        if self.wish.names_time and MIDNIGHT.search(text) and (night := next((clock for minute, clock in nights_for_visit(text).items() if minute in (
+                *self.wish.times, self.wish.after, self.wish.before)), "")):
+            notes.append(f"For the visit, {night} AM means {night} PM.")
         if self._choosing_now():
             notes.append(f"You just offered {either([clock_time(slot['starts_at'][11:16]) for slot in self.state.slots[:3]])}. If a word in their answer makes no "
                          f"sense but sounds like only one of these times, they probably chose it: call {'prepare_rescheduling' if self.rescheduling else 'prepare_booking'}, which asks them.")
@@ -2718,7 +2801,8 @@ class PhoneGemini(MiraGemini):
             if not options.get("uncertain") and (slot := self._picked_slot(text)):
                 self.state.slots = [slot]
                 return self._book_offer(text)
-            if (not options.get("uncertain") and not self.action and not NOT_A_CHOICE.search(words) and not HEAR_AGAIN.search(words) and (slot := self._new_time(self.wish))):
+            if (not options.get("uncertain") and not self.action and not NOT_A_CHOICE.search(words) and not HEAR_AGAIN.search(words)
+                    and (slot := self._new_time(self.wish)) and not decide(text).prepares_nothing):
                 self._remember_phone_turn(text, "(The application is asking about the new time.)")
                 return self._run_action("prepare_rescheduling", {"appointment_id": self.state.appointments[0]["id"], "slot_id": slot["id"]})
             if CONFIRMATION.fullmatch(words):  # An answer to Mira's last question, so it needs the conversation.
@@ -2968,13 +3052,15 @@ class PhoneGemini(MiraGemini):
                 name, args = "start_rescheduling", {}
             elif purpose == "cancel":
                 name, args = "start_cancellation", {}
+        if name in {"start_cancellation", "prepare_cancellation"} and self.planning and (held := self._held_back(decide(self.planned_text or ""), "cancel it")):
+            return held
         if name in {"initiate_patient_verification", "get_verification_status"}:
             return {"outcome": "unavailable"}, "Hospital reception can help with verification."
         if name == "transfer_to_receptionist":
             result = self._handoff(args["reason"])
             return {"outcome": "requested", "intent": result.intent}, result.reply
         if name == "prepare_booking":
-            meant, unclear = (args["slot_id"], None) if self.awaiting else self._meant(args["slot_id"])
+            meant, unclear = (args["slot_id"], self.planning and self._held_back(decide(self.planned_text or ""))) if self.awaiting else self._meant(args["slot_id"])
             if unclear:
                 return unclear
             args = dict(args) | {"slot_id": meant}

@@ -481,3 +481,52 @@ def test_nothing_is_saved_without_a_yes_to_a_question_they_heard(phone):  # noqa
     assert call.booked() == [HALF]
     says(call, "Yes")
     assert call.booked() == [HALF]
+
+
+# ------------------------------------------------------------ The call of 30 December 2026, 14:20: a question about the doctor on offer
+
+LATEST = "D11-20261225-1330"
+NISHA = tell("Dr Nisha Krishnan is our doctor in General Medicine for these symptoms. Shall I book tomorrow at 1:30 PM for you?", LATEST)
+
+
+def nisha_on_offer(phone, *plans):  # noqa: F811
+    call = talk(phone, tell("How long have you been having these symptoms?"),
+                tell("For fever and headache, I can book you with Dr Dev Malhotra in General Medicine. When would you like to come?"),
+                tell("Dr Dev Malhotra is not free after 6:00 PM. Would you like me to look for another doctor?"), *plans)
+    says(call, "I have fever, headache and vomiting", "Around three to four days.", "I would like to come after 06:00.")
+    assert [slot["id"] for slot in call.engine.state.slots] == [LATEST]
+    return call
+
+
+@pytest.mark.parametrize("words", [
+    "So before that, I want to know Nisha Krishnan is good about this treatment.", "Dr Nisha Krishnan is good for this treatment or not", "Is Dr Nisha good for this?",
+    "Tell me about Dr Nisha Krishnan", "But Nisha Krishnan, she treats fever"])
+def test_a_question_about_the_doctor_is_answered_and_the_time_stays(phone, words):  # noqa: F811
+    call = nisha_on_offer(phone, NISHA, book(LATEST))
+    answer = says(call, words)[0]
+    assert "our doctor in General Medicine for these symptoms" in answer and "11:00 AM" not in answer
+    assert [slot["id"] for slot in call.engine.state.slots] == [LATEST] and pending(call) is None and not call.booked()
+    says(call, "Yes, that is fine")
+    assert pending(call) == LATEST and not call.booked()
+    says(call, "Yes")
+    assert call.booked() == [LATEST]
+
+
+def test_an_answer_without_a_time_also_keeps_the_offer(phone):  # noqa: F811
+    call = nisha_on_offer(phone, tell("I can't say who is better, but Dr Nisha Krishnan sees fever and headache in General Medicine."), book(LATEST))
+    answer = says(call, "I want to know if Dr Nisha Krishnan is good")[0]
+    assert "sees fever" in answer and "11:00 AM" not in answer
+    says(call, "Okay, book it")
+    assert pending(call) == LATEST
+
+
+def test_praise_that_nobody_can_check_is_still_not_said(phone):  # noqa: F811
+    call = nisha_on_offer(phone, tell("Yes, she is the best doctor and very experienced. Shall I book tomorrow at 1:30 PM for you?", LATEST))
+    answer = says(call, "I want to know if Dr Nisha Krishnan is good")[0]
+    assert "best" not in answer and "experienced" not in answer and not call.booked()
+
+
+def test_choosing_another_doctor_still_brings_that_doctors_times(phone):  # noqa: F811
+    call = nisha_on_offer(phone, NISHA)
+    answer = says(call, "I prefer Dr Dev Malhotra")[0]
+    assert "Dr Dev Malhotra" in answer and "9:00 AM" in answer and {slot["doctor_id"] for slot in call.engine.state.slots} == {"D12"}
