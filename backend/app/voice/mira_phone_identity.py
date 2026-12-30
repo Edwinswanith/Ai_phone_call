@@ -685,6 +685,7 @@ class PhoneGemini(MiraGemini):
         self.emergency_check: bool | None = None  # None until asked, then whether the answer is awaited.
         self.bleeding_check: bool | None = None  # The same, for "a little bleeding".
         self.feeling = ""  # How the latest reply sounds, in the model's own words. Only an expressive voice uses it.
+        self.suggested: frozenset[str] = frozenset()  # The open times that the model chose this turn.
         self.not_spoken = ""  # What the fact check removed from the latest reply, for the private call files.
 
     asked_to_repeat = False
@@ -819,10 +820,33 @@ class PhoneGemini(MiraGemini):
                 return slots[0]
         return None
 
+    def _right_names(self, text: str) -> str:
+        """"Dr Nisha Malhotra" is two doctors in one name. The first name says who was meant, if only one doctor has it."""
+        def right(match: re.Match) -> str:
+            said = clean_reply(match[1]).split()
+            names = [clean_reply(row["name"]).split() for row in self.schedule[0]]
+            if len(said) < 2 or not set(said) <= self.doctor_names or any(set(said) <= set(name) for name in names):
+                return match[0]
+            meant = [row["name"] for row, name in zip(self.schedule[0], names, strict=True) if said[0] in name]
+            return meant[0] if len(meant) == 1 else match[0]
+        return DOCTOR_NAME.sub(right, text)
+
+    def _keep_her_words(self, words: str, result: dict, reply: str) -> tuple[dict, str, bool]:
+        """The application changed her reply. Keep her honest "I don't know", and say whether any of her own words are left."""
+        own = [sentence for sentence in re.split(r"(?<=[.?!])(?<!\bDr\.)\s+(?=[A-Z])", words) if len(sentence.split()) > 2]
+        if self._caller_asked() and result.get("outcome") != "off_topic" and not re.search(r"\b(?:don't|do not) (?:have|know)\b|\bnot sure\b", reply, re.I):
+            honest = next((sentence for sentence in own if re.search(r"\b(?:don't|do not) (?:have|know)\b|\bnot sure\b", sentence, re.I)
+                           and "?" not in sentence and not CLOCK.search(sentence) and not DOCTOR_NAME.search(sentence) and not self._unsupported(sentence)), None)
+            if honest:
+                reply = f"{honest} {reply}"
+                result = result | {"spoken": reply}
+        return result, reply, any(sentence in reply for sentence in own)
+
     def _reply(self, args: dict) -> tuple[dict, str]:
         text = " ".join(args["text"].split())
         text = SECOND_GREETING.sub("", text) or text  # She already said hello when she picked up.
-        text = self._natural(text)
+        text = self._right_names(self._natural(text))
+        self.suggested = frozenset(args["offered_slot_ids"])
         if args.get("unrelated") and not relevant(asked := clean_reply(self.planned_text or "")) and not (
                 self.wish.names_time or self.wish.days and not SIDE_QUESTION.search(asked) and len(asked.split()) <= 3):
             self.not_spoken = text
@@ -1202,7 +1226,7 @@ class PhoneGemini(MiraGemini):
         none_left = f"{opening}{row['name']} has no other open time{self._hours_label()}{when}." if row else f"{opening}I don't have another open time{self._hours_label()}{when}."
         team = {other["id"] for other in self.schedule[0] if other.get("department") == row.get("department")} if row and not self.rescheduling else set()
         if not self.same_doctor and (others := [slot for slot in on_day if slot["doctor_id"] in team and self._allowed(slot)]):
-            slot = others[0]
+            slot = next((slot for slot in others if slot["id"] in self.suggested), others[0])  # "The latest on Saturday": the model knows which.
             reply = (f"{none_left} {slot['doctor']}, also in {row['department']}, is free "
                      f"{spoken_slots([slot], self.repo.clock(), doctors=False)}. Would you like to see {slot['doctor']} instead?")
             if reply not in self.heard_replies:
@@ -2539,6 +2563,7 @@ class PhoneGemini(MiraGemini):
 
     async def respond(self, text: str, **options) -> MiraTurn:
         self.not_spoken = self.feeling = ""
+        self.suggested = frozenset()
         text = self._as_meant(text)
         pending = self.snapshot()["pending"]
         if (pending and pending["readback"] == self.heard_readback and not options.get("uncertain")
@@ -3054,6 +3079,9 @@ class PhoneGemini(MiraGemini):
                 if reply != args["text"]:
                     result = result | {"spoken": reply}  # So the next turn builds on what was said, and not on what was cut.
                 self.feeling = feeling_note(args.get("feeling")) or note
+            elif "proposal" not in result:
+                result, reply, hers = self._keep_her_words(self._natural(words), result, reply)
+                self.feeling = (feeling_note(args.get("feeling")) or note) if hers else ""
             return result, reply
         if name == "ask_clarification" and not (self.asked_reason or self.rescheduling) and (
                 args["subject"] in {"doctor", "specialty"} or (

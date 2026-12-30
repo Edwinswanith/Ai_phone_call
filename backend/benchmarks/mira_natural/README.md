@@ -25,6 +25,10 @@ $py = "..\..\backend\.venv-phase2\Scripts\python.exe"
 2. **Blinded rating.** Give `sheet.md` to a few Indian English speakers without the key. Ask which version of each pair sounds more like a hospital receptionist.
 3. **Real voice.** With approval for a test call, listen for tone, pauses, interruptions and the full booking readback.
 
+## Comparing prompts on the real Gemini
+
+`real.py` sends twelve calls to Gemini for any number of versions, and stops before the budget is passed. Without `--run-approved` it is a free rehearsal. It runs the real ElevenLabs adapter against a stand-in, so it shows the exact bracket and buys no audio. Results: [RESULTS_2026-12-30.md](RESULTS_2026-12-30.md).
+
 ## Undoing the wording only
 
 - Style instructions: restore the style section in `app/voice/mira_prompt.py`.

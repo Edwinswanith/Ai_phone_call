@@ -26,7 +26,7 @@ from pathlib import Path
 from time import perf_counter
 
 BACKEND = Path(__file__).resolve().parents[2]
-RUPEES_PER_REQUEST = .4  # Seen on test calls in December 2026.
+RUPEES_PER_REQUEST = .85  # At Google's published price in December 2026, for the longest prompt that was tried.
 
 
 # ------------------------------------------------------------ One version, in its own process
@@ -117,7 +117,7 @@ class Call:
                 prepared.append((perf_counter(), message))
             await media.emit(message)
 
-        voice = t["PhoneVoice"](engine, emit, tts=Speech())
+        voice = t["PhoneVoice"](engine, emit, tts=t["speech"](call) if "speech" in t else Speech())
         voice.pre_turn = engine.identity_turn
         voice.silence_seconds, engine.on_slow = 600, voice._one_moment
         engine.last_reply = engine.opening(recorded=True)
@@ -147,8 +147,8 @@ class Call:
             started = perf_counter()
             current.ends_at = current.final_at = started - 3
             settling = asyncio.create_task(voice._settle(current))
-            while call.setup.get("slow") and not settling.done():  # "One moment, please" is played while the model works.
-                await asyncio.sleep(.001)
+            while (call.setup.get("slow") or t.get("real")) and not settling.done():  # "One moment, please" is played while the model works.
+                await asyncio.sleep(.001 if call.setup.get("slow") else .01)
                 if media.checkpoint:
                     await media.receive(voice, {"event": "playedStream", "streamId": "stream-1", "name": media.checkpoint})
             await settling
@@ -169,7 +169,7 @@ class Call:
             own = traces[-1]["reply"] if traces else spoken["text"]
             self.turns.append({
                 "caller": text, "proposed": raw, "source": self.source(own, words, spoken, traces[-1]["intent"] if traces else spoken["intent"]),
-                "intent": spoken["intent"], "controller": own, "spoken": spoken["text"], "pending": bool(spoken["pending"]),
+                "intent": spoken["intent"], "feeling": getattr(engine, "feeling", ""), "controller": own, "spoken": spoken["text"], "pending": bool(spoken["pending"]),
                 "requests": self.requests, "database": operations["n"] - before, "voice_starts": len(self.synth),
                 "audio_messages": sum(message["event"] == "playAudio" for _, message in frames), "offered": [slot["id"] for slot in engine.state.slots],
                 "decision_ms": (spoken_at - started) * 1000, "first_audio_ms": (first - started) * 1000 if first else None})
