@@ -350,7 +350,7 @@ NEURO = tell("Sorry to hear that. Dr Aditi Narang in Neurology can see you tomor
 
 @pytest.mark.parametrize("words, general", [
     ("several receiver on the headache and also have a little bit cold. So I decided to book an appointment", True),
-    ("I have fever and headache", True), ("I have fits and fever", False), ("I have a migraine", False), ("My headache is very bad", False),
+    ("I have fever and headache", True), ("I have fits and fever", False), ("I have a migraine", False), ("I have a headache", True),
     ("I have a cold, can I see Dr Aditi", False), ("My son has fever", False),
 ])
 def test_fever_and_cold_start_with_general_medicine(phone, words, general):  # noqa: F811

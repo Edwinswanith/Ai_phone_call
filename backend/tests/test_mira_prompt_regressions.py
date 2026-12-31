@@ -493,7 +493,7 @@ def nisha_on_offer(phone, *plans):  # noqa: F811
     call = talk(phone, tell("How long have you been having these symptoms?"),
                 tell("For fever and headache, I can book you with Dr Dev Malhotra in General Medicine. When would you like to come?"),
                 tell("Dr Dev Malhotra is not free after 6:00 PM. Would you like me to look for another doctor?"), *plans)
-    says(call, "I have fever, headache and vomiting", "Around three to four days.", "I would like to come after 06:00.")
+    says(call, "I have fever, headache and vomiting", "No", "Around three to four days.", "I would like to come after 06:00.")
     assert [slot["id"] for slot in call.engine.state.slots] == [LATEST]
     return call
 

@@ -28,6 +28,7 @@ from app.services.phone import is_valid_e164
 from app.voice.deepgram_speech import DeepgramSpeechError
 from app.voice.mira_delivery import as_spoken
 from app.voice.mira_expressive import ExpressiveSpeech
+from app.voice.mira_gemini_speech import GeminiSpeech
 from app.voice.mira_hearing import HEALTH_TERMS, from_word_list
 from app.voice.mira_phone_identity import (
     CLOCK, EMERGENCY, EMERGENCY_GUIDANCE, INTRODUCTION, MISSED, NAME_GIVEN, NOT_CAUGHT, SHORT_INTRO, PhoneGemini, agrees, clean_reply, clock_time,
@@ -630,7 +631,7 @@ class PhoneVoice(MiraVoiceSession):
         await super()._speak(result, origin_at)
 
     async def _stream(self, playback, text: str, attempt: int = 1) -> None:
-        if isinstance(self.tts, ExpressiveSpeech):  # A feeling belongs to one playback. "One moment, please" has none.
+        if isinstance(self.tts, (ExpressiveSpeech, GeminiSpeech)):  # A feeling belongs to one playback. "One moment, please" has none.
             self.tts.feeling = self.sounds[1] if self.sounds[0] == playback.id else ""
         await super()._stream(playback, text, attempt)
 
@@ -704,6 +705,11 @@ class PhoneMedia:
                                message["audio_note"], message["speech_end_to_reply_ms"], message["model_ms"])
                 if self.recorder:
                     self.recorder.trace_stage(message)
+            elif event == "metrics" and (voice_ms := message["values"].get("tts_first_voiced_packet_ms")) is not None:
+                # From asking the voice to its first sound. Add reply_ms for the caller's whole wait.
+                logger.warning("Mira voice %s: first_sound_ms=%.0f", message["turn_id"], voice_ms)
+                if self.recorder:
+                    self.recorder.trace_stage({"turn": message["turn_id"], "voice_first_sound_ms": round(voice_ms)})
             elif event == "recognition_diagnostic" and message["decision"] == "rejected" and message["phase"] == "final":
                 logger.warning("Mira speech result dropped: %s", message["reason"])
                 if self.recorder:
@@ -819,7 +825,7 @@ async def media(websocket: WebSocket, identifier: str, settings: Settings = Depe
         await websocket.close(1008)
         return
     await websocket.accept()
-    call = session = adapter = live = engine = call_repo = None
+    call = session = adapter = live = engine = call_repo = speech = None
     recorder = CallRecorder() if settings.mira_recording_enabled else None
     reason = None
     try:
@@ -845,7 +851,9 @@ async def media(websocket: WebSocket, identifier: str, settings: Settings = Depe
             engine.ask_reason = engine.ask_when = engine.quick = True
             flux = await resources.enter_async_context(MiraFlux(settings))
             speech = LiveSpeech(flux, settings.mira_voice, usage)
-            if settings.mira_voice_engine == "elevenlabs" and settings.elevenlabs_api_key and settings.mira_elevenlabs_voice_id:
+            if settings.mira_voice_engine == "gemini":
+                speech = GeminiSpeech(settings, usage, speech, client.models)
+            elif settings.mira_voice_engine == "elevenlabs" and settings.elevenlabs_api_key and settings.mira_elevenlabs_voice_id:
                 speech = await resources.enter_async_context(ExpressiveSpeech(settings, usage, speech))
             directory = await run_in_threadpool(call_repo.directory)
             terms = [row["name"].removeprefix("Dr ") for row in directory] + sorted({row["department"] for row in directory})
@@ -910,5 +918,7 @@ async def media(websocket: WebSocket, identifier: str, settings: Settings = Depe
         if call and recorder:
             if reason in {"provider_unavailable", "session_limit"}:
                 recorder.errors.append(reason)
+            if getattr(speech, "failed", False):
+                recorder.errors.append("voice_fallback")  # The chosen voice failed, so the usual one was used.
             await run_in_threadpool(_save_files, repo, call["provider_call_uuid"],
                                     lambda record: save_call(settings, record, recorder, ended))

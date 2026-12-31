@@ -86,11 +86,18 @@ class Settings(BaseSettings):
     mira_voice: Literal["flux-priya-en", "flux-meena-en"] = "flux-priya-en"
     mira_voice_expressivity: int = Field(default=1, ge=-2, le=2)  # Deepgram Flux beta. 0 is its normal delivery. The user chose 1 by ear.
     mira_voice_speed: float = Field(default=.9, ge=.85, le=1.15)  # In steps of 0.05. The user found .95 a little fast.
-    # "elevenlabs" performs the feeling the model chose for each reply. It needs a voice ID and a paid plan for Indian voices.
-    mira_voice_engine: Literal["deepgram", "elevenlabs"] = "deepgram"
+    # "gemini" and "elevenlabs" perform the feeling the model chose for each reply. mira_voice takes over if they fail.
+    # "elevenlabs" needs a voice ID and a paid plan for Indian voices. "gemini" uses gemini_api_key.
+    mira_voice_engine: Literal["deepgram", "elevenlabs", "gemini"] = "deepgram"
     mira_elevenlabs_voice_id: str = Field(default="", pattern=r"^[A-Za-z0-9]{0,40}$")
     # How she always talks. The feeling is not here: the model chooses that for each reply. The user chose this by ear.
     mira_elevenlabs_style: str = Field(default="Indian accent, normal phone call", pattern=r"^[A-Za-z ,-]{0,80}$")
+    # The user chose the 3.1 model and this voice by ear. Google stops 3.1 on 30 January 2027. Only models with a tested request format are listed.
+    mira_gemini_tts_model: Literal["gemini-3.1-flash-tts-preview", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] = "gemini-3.1-flash-tts-preview"
+    mira_gemini_tts_voice: str = Field(default="Callirrhoe", pattern=r"^[A-Za-z]{1,40}$")
+    mira_gemini_tts_language: str = Field(default="en-IN", pattern=r"^(?:[a-z]{2}-[A-Z]{2})?$")  # Empty lets the model detect it.
+    mira_gemini_tts_accent: str = Field(default="subtle Chennai accent", pattern=r"^[A-Za-z ,-]{1,80}$")
+    mira_gemini_tts_first_audio_seconds: float = Field(default=2.5, ge=.5, le=8)  # After this, the usual voice speaks.
     mira_recording_enabled: bool = False
     deepgram_tts_tamil_model: str = "flux-kavya-ta"
     stt_default_profile: RecognitionProfile = "tanglish"

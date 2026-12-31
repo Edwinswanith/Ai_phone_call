@@ -78,6 +78,20 @@ BLEEDING_CHECK = "If the bleeding is heavy or not stopping, please call 1 1 2 st
 BLEEDING_BAD = re.compile(r"^(?:(?:oh|please|madam|sir|so|um|uh) )*(?:yes|yeah|yep|ya|haan)\b|\b(?:not|isn't|won't|doesn't|didn't|hasn't|can't|never) (?:\w+ )?stop\w*|"
                           r"\bstill (?:bleeding|coming|flowing)|\b(?:a lot|too much|worse|more and more)\b|(?<!not )(?<!not that )(?<!not so )(?<!not very )(?<!no )(?<!isn't )\bheavy\b")
 BLEEDING_FINE = re.compile(r"\b(?:no|nope|nahi|not (?:that |so |very )?(?:heavy|much|serious)|stopped|little|small|minor|slight)\b")
+# On 30 December 2026 a caller said twice that a headache was very severe, and nobody asked about danger signs.
+_ACHE = r"(?:head ?aches?|head pain|head (?:is |was )?(?:paining|hurting|aching)|migraines?)"
+_SEVERE = r"(?:severe\w*|unbearable|worst|terrible|horrible|extreme\w*|intense|excruciating|sudden|suddenly|(?:very|too|so|really) (?:bad|badly|much|strong|heavy)|killing me)"
+_SIGN = (r"(?:faint\w*|passed out|black ?outs?|unconscious|confus\w*|numb\w*|paraly\w*|weak\w*|stiff neck|neck (?:is )?stiff\w*|fits?|seizures?|slurr\w*|"
+         r"(?:can't|cannot|not able to|unable to|trouble|difficulty|problem) (?:\w+ )?(?:see\w*|speak\w*|talk\w*|walk\w*)|"
+         r"(?:blur\w*|double|loss of|losing) ?(?:\w+ )?(?:vision|sight|eyesight)|vision (?:is )?(?:blur\w*|gone|problem)|blurr\w*)")
+HEADACHE = re.compile(rf"\b{_ACHE}\b")
+SEVERE_HEADACHE = _Rule(re.compile(
+    rf"\b{_SEVERE} (?:\w+ ){{0,2}}{_ACHE}\b|\b{_ACHE} (?:\w+ ){{0,3}}(?<!not )(?<!not so )(?<!not that ){_SEVERE}\b"))
+VOMITING = _Rule(re.compile(r"\b(?:vomit\w*|throwing up|threw up)\b"))
+HEADACHE_CHECK = ("That sounds really painful. If you also have fainting, confusion, weakness on one side, or trouble seeing or speaking, please call 1 1 2 straight away. "
+                  "Do you have any of these now?")
+HEADACHE_SIGN = _Rule(re.compile(rf"\b{_SIGN}\b"))
+NO_SIGNS = re.compile(r"^(?:(?:oh|okay|ok|um|uh|so|well) )*(?:no|nope|nahi|nothing|none|not at all|not (?:now|really|any)|i don't(?: have)?|only (?:the |a |my )?(?:head|pain))\b")
 HAPPENING_NOW = re.compile(r"^(?:(?:oh|please|madam|sir|so|um|uh) )*(?:yes|yeah|yep|ya|haan|now|right now|just now|(?:it is|it's)(?= (?:happening|now)|$))\b")
 
 # ---------------------------------------------------------------- Things Mira may not say
@@ -135,6 +149,8 @@ _PRAISE = re.compile(
     r"years of experience|(?:excellent|great|wonderful|very good|good|top) (?:doctor|specialist|choice of doctor))\b")
 # "Our staff will help when you arrive" sounds kind, but nobody was told to wait there.
 _WAITING = re.compile(r"\b(?:staff|nurses?|someone|somebody|team|attendants?|we|i)(?:'ll| will) (?:\w+ ){0,2}(?:help|assist|meet|receive|wait|waiting|be there|be ready|ready)\b.{0,30}\b(?:arrive|reach|get here|come in|entrance|gate|door)\b")
+# "Fever is very common in kids" is meant kindly, but it is a medical opinion.
+_COMFORT = re.compile(r"\b(?:is|are|it's|that's) (?:(?:very|quite|so|pretty|really|just|usually|totally) )?(?:common|normal)\b(?! (?:hours?|times?|timings?))")
 REPLACEMENT = {"hospital": "I don't have that information on this line.", "medical": "A doctor can advise you on that.",
                "arrival": "Please come a little early."}
 
@@ -160,6 +176,8 @@ def unsupported(sentence: str, said: str = "", *, booked: bool = False) -> str |
     if not asking and _CLAIM.search(words) or not booked and (
             _FAREWELL.search(words) or not asking and _HAS_BOOKING.search(words)):
         return "claim"
+    if not asking and _COMFORT.search(words):
+        return "comfort"
     if not asking and _ARRIVE_EARLY.search(words):
         return "arrival"
     if not asking and _WAITING.search(words):

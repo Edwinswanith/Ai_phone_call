@@ -120,7 +120,7 @@ def phone(tmp_path, monkeypatch):
         mira_inbound_database="offline_phone", live_calls_enabled=False,
         public_base_url="https://other-phone.example.com", public_ws_url="wss://other-phone.example.com",
         mira_public_base_url=PUBLIC, mira_public_ws_url="wss://phone.example.com", gemini_api_key="fake-gemini",
-        gemini_model="gemini-3.5-flash",
+        gemini_model="gemini-3.5-flash", mira_voice_engine="deepgram", mira_voice="flux-priya-en",
         deepgram_api_key="fake-deepgram", conversation_session_db=str(tmp_path / "sessions.sqlite3"),
         conversation_operator_token=OPERATOR,
     )

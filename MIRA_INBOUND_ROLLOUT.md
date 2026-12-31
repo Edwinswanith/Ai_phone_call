@@ -2,6 +2,29 @@
 
 The inbound route requires `MIRA_INBOUND_ENABLED=true` and `MIRA_INBOUND_ROUTING_APPROVED=true`. Both default to false. Leave them false until Plivo confirms the number and routing, the hospital approves the data flow, and the owner approves live-test spending.
 
+## Choose Mira's phone voice
+
+`MIRA_VOICE_ENGINE` in `backend/.env` selects the voice. The server reads it at startup, so restart it between calls.
+
+| Value | Voice | If it fails |
+| --- | --- | --- |
+| `gemini` | Callirrhoe on `gemini-3.1-flash-tts-preview`, `en-IN`, subtle Chennai accent | `MIRA_VOICE` speaks until the call ends |
+| `elevenlabs` | `MIRA_ELEVENLABS_VOICE_ID` | `MIRA_VOICE` speaks until the call ends |
+| `deepgram` | `MIRA_VOICE` | Existing retry, then reception |
+
+```dotenv
+MIRA_VOICE_ENGINE=gemini
+MIRA_VOICE=flux-priya-en
+```
+
+- `gemini` uses the existing `GEMINI_API_KEY`. The `MIRA_GEMINI_TTS_*` settings are separate from `GEMINI_MODEL`, which runs the conversation. Google receives the words that Mira speaks, including names and appointment details, and charges for speech separately.
+- If there is no sound within `MIRA_GEMINI_TTS_FIRST_AUDIO_SECONDS` (2.5), or Google refuses the request, Priya says the same words. If the voice stops in the middle of a reply, Mira clears it, does not say it again, and the call goes to reception. An unfinished readback never books, moves or cancels anything.
+- `call.json` lists `voice_fallback` under `errors` when the backup voice was used. `conversation.json` has `voice_first_sound_ms` for each reply.
+- To go back, set `MIRA_VOICE_ENGINE` to `elevenlabs` or `deepgram` and restart the server between calls.
+- `MIRA_GEMINI_TTS_MODEL` can be `gemini-3.1-flash-tts-preview` (default), `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts`. Any other name stops the server at startup. One call uses one model.
+- **Google plans to stop the 3.1 model on 30 January 2027.** Every call would then use Priya, so choose a 3.8 model before that date. The 3.8 models get the accent and the feeling in a style field beside the words. Google advises against a permanent accent there, so listen before changing. [Model shutdown dates](https://ai.google.dev/gemini-api/docs/deprecations)
+- Blind comparison of the three models, with its price: [benchmarks/mira_voice/README.md](backend/benchmarks/mira_voice/README.md).
+
 ## Dashboard integration
 
 - Authenticated `GET /api/mira/hospital/calls` and `GET /api/mira/hospital/calls/{id}` return `channel` as `phone`, `browser`, or `text`. Voice sessions keep `mode: "voice"`. `caller` is masked for phone calls and is `null` when unavailable.

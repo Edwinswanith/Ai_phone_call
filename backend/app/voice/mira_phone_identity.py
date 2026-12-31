@@ -25,8 +25,8 @@ from app.services.mira_gemini import (
 from app.services.mira_mongodb import Document, phone_name_key
 from app.services.mira_phone_store import MiraPhoneRepository
 from app.services.mira_safety import (
-    BLEEDING_BAD, BLEEDING_CHECK, BLEEDING_FINE, EMERGENCY_CHECK, HAPPENING_NOW, MINOR_BLEEDING, NOT_MINOR, POSSIBLE_EMERGENCY, REPLACEMENT,
-    claims_booking, unsupported,
+    BLEEDING_BAD, BLEEDING_CHECK, BLEEDING_FINE, EMERGENCY_CHECK, HAPPENING_NOW, HEADACHE, HEADACHE_CHECK, HEADACHE_SIGN, MINOR_BLEEDING, NO_SIGNS, NOT_MINOR,
+    POSSIBLE_EMERGENCY, REPLACEMENT, SEVERE_HEADACHE, VOMITING, claims_booking, unsupported,
 )
 from app.services.mira_transfer_settings import INDIAN_PHONE
 from app.voice.mira_availability import DAY_NAMES, MONTHS, best_slot, disproof, minutes, spoken_dates
@@ -128,6 +128,7 @@ ASKS_TIMES = re.compile(r"\b(?:(?:what|which)(?: \w+){0,2} (?:times?|slots?|timi
 BARE_HOUR = re.compile(rf"(^|\b(?:today|tomorrow|morning|afternoon|evening|{'|'.join(DAY_NAMES)}|maybe|okay|yes|um|uh)[, ]+)"
                        r"(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|1[0-2]|[1-9])(?=\s*(?:$|[.,!?]|please\b))", re.I)
 NOT_CAUGHT = "Sorry, I didn't catch that. "
+RIGHT = re.compile(r"[,.]? *\b(?:right|correct|isn't it|is it|no) *\?", re.I)  # "Dr Dev Malhotra. Right?"
 WHICH_TIME = re.compile(r"\b(?:which|what) (?:one|time)\b|\bwhich\b.*\b(?:suits?|works?|prefer|easier|better|like)\b", re.I)
 WHICH_ONE = re.compile(r"\b(?:first|second|third|last|other|earlier|later) one\b")
 SIDE_QUESTION = re.compile(r"^(?:(?:and|so|okay|but|also|yes|yeah) )*(?:is|are|do|does|did|can|could|will|would|how|what|where|which|when|who|why)\b")
@@ -260,6 +261,9 @@ class FindVisit(ToolInput):
     purpose: Literal["check", "move", "cancel"] = Field(default="check", description=(
         "What the caller wants with their visit, in whatever words. check: hear when it is or with whom. move: any other day or time, "
         "or they can't come then. cancel: they don't want it any more."))
+    patient_name: str | None = Field(default=None, max_length=100, description=(
+        "The caller's own name, as soon as they have said it anywhere on this call, in whatever words. If they corrected it, the corrected one. "
+        "Take the name they said as a word: letters they spell out are often heard wrongly. Never a doctor's name."))
 
 
 class NoDetails(ToolInput):
@@ -379,7 +383,7 @@ OTHER_DOCTOR = re.compile(r"\b(?:(?:an)?other|additional|extra|second|alternat(?
                           r"(?:(?!times?|slots?|days?|dates?|timings?|appointments?|bookings?|visits?|with|for|from|by|of|the|this|that|my|your|and|or)\w+ ){0,2}"
                           r"(?:doctors?|dr|specialists?|surgeons?|\w+ologists?|p(?:a)?ediatricians?)\b|\b(?:doctors?|someone|anyone|anybody) else\b")
 GO_ON = re.compile(r"(?:(?:yes|yeah|yep|okay|ok|sure|no|so|and) )*but")  # "Yes. But": they have more to say.
-COMMON_ILLNESS = re.compile(r"\b(?:fever|feverish|cold|cough\w*|flu|viral|sneez\w*|body (?:pain|ache)|weakness)\b")
+COMMON_ILLNESS = re.compile(r"\b(?:head ?aches?|head (?:is )?(?:paining|aching|hurting)|fever|feverish|cold|cough\w*|flu|viral|sneez\w*|body (?:pain|ache)|weakness)\b")
 # A child, an injury or one part of the body: here the model's choice of department stands.
 SPECIALIST = re.compile(r"\b(?:ears?|nose|sinus\w*|throat|tonsils?|skin|rash\w*|itch\w*|heart|chest|breath\w*|eyes?|vision|knees?|back|bones?|joints?|shoulder|legs?|"
                         r"hands?|neck|fits?|seizures?|migraine|numb\w*|paralys\w*|specialists?|ent|cardio\w*|derma\w*|neuro\w*|ortho\w*|ophthal\w*|"
@@ -391,6 +395,14 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 
 
 DEPARTMENTS = ("cardiology|dermatology|ent|general medicine|general-medicine|neurology|ophthalmology|orthop(?:a)?edics|p(?:a)?ediatrics")
+# What a doctor of each department is called. On 30 December 2026 the model called a general doctor "our child doctor".
+TITLES = {department: re.compile(rf"(?:{who})", re.I) for department, who in {
+    "paediatrics": r"p(?:a)?ediatrician|(?:child(?:ren)?|kid|baby)(?:'?s'?)? (?:doctor|specialist)",
+    "cardiology": r"cardiologist|heart (?:doctor|specialist)", "dermatology": r"dermatologist|skin (?:doctor|specialist)",
+    "ent": r"ent (?:doctor|specialist)|ear,? nose,? and throat (?:doctor|specialist)", "neurology": r"neurologist|(?:brain|nerve|headache) (?:doctor|specialist)",
+    "ophthalmology": r"ophthalmologist|eye (?:doctor|specialist)", "orthopaedics": r"orthop(?:a)?edic (?:doctor|specialist|surgeon)|bone (?:doctor|specialist)",
+    "general medicine": r"general (?:doctor|physician)|family doctor"}.items()}
+TITLE = "|".join(rule.pattern for rule in TITLES.values())
 # Any English reply of some length has a few of these. A reply in Tamil or Hindi has none, and Mira's voice can't speak it.
 ENGLISH = frozenset("a an the i i'm i'll i've you you're your is are was can can't could will would do does don't did have has it it's that that's this to for from "
                     "of on at in with and or but not no yes what when which who how there here please sorry sure okay be me my we our so if".split())
@@ -690,11 +702,13 @@ class PhoneGemini(MiraGemini):
         self.refused_readback = False
         self.wanted_day: str | None = None
         self.wanted = Wish()  # The new time named with "change my appointment", until the visit is found.
+        self.said_readback: str | None = None  # The last readback that she began to say.
         self.heard_readback: str | None = None  # The last readback that was played to its end.
         self.own_name: str | None = None  # The caller's own name while they book for somebody else.
         self.failures = 0  # Model failures in a row.
         self.emergency_check: bool | None = None  # None until asked, then whether the answer is awaited.
         self.bleeding_check: bool | None = None  # The same, for "a little bleeding".
+        self.headache_check: bool | None = None  # The same, for a severe headache.
         self.feeling = ""  # How the latest reply sounds, in the model's own words. Only an expressive voice uses it.
         self.suggested: frozenset[str] = frozenset()  # The open times that the model chose this turn.
         self.not_spoken = ""  # What the fact check removed from the latest reply, for the private call files.
@@ -715,6 +729,7 @@ class PhoneGemini(MiraGemini):
     asked_name_again = False
     name_guess: str | None = None  # Mira asked "Did you say Kishore?" after hearing Tishore.
     guessed_name = False
+    danger_signs: str | None = None  # What they just answered about a severe headache: "none" or "unanswered".
     minor_bleeding = False  # They said that it is neither heavy nor going on.
     name_check: str | None = None  # Mira asked "I have you as Krishna. Is that right?". The question that was open before.
     opening_cut: bool | None = None  # The caller spoke during the opening message. True if Mira had already said who she is.
@@ -887,6 +902,9 @@ class PhoneGemini(MiraGemini):
             if any(part is None for part in parts):
                 dropped.append(sentence)
                 reasons += map(self._unsupported, said)
+                if len(said) > 1 and parts[0] == [] and "?" not in said[0] and "comfort" in reasons:
+                    kept.append(f"{said[0].rstrip(' ,')}.")  # "I understand you're scared, but fever is common": the kind half stays.
+                    plain.append(kept[-1])
                 continue
             if dropped and sentence.endswith("?") and DANGLING.search(sentence):
                 continue  # "Would one of those suit you?" means nothing without the sentence before it.
@@ -898,6 +916,11 @@ class PhoneGemini(MiraGemini):
         limits = {f"{int(hour) % 12 + 12 * (half.lower() == 'p'):02d}:{minute or '00'}" for hour, minute, half in BOUNDARY.findall(text)}
         if offered and limits:
             found = [slot for slot in found if slot in offered or slot["starts_at"][11:16] not in limits]
+        if len({slot["doctor_id"] for slot in found}) > 1 and (named := self._named_doctors(text)):
+            # The model listed a skin doctor's 9:30 beside "Dr Dev Malhotra has 9:30 AM". Nobody heard that name, so it is no offer.
+            aloud = {slot["starts_at"] for slot in found if slot["doctor_id"] in named}
+            found = [slot for slot in found if slot["doctor_id"] in named or slot["starts_at"] not in aloud]
+            offered = [slot for slot in offered if slot in found]
         if slot := self._claimed_slot(dropped, found):
             # The model thinks the caller has chosen. Nothing is saved yet, so ask the real booking question instead.
             self._record("reply", "unsupported")
@@ -923,7 +946,7 @@ class PhoneGemini(MiraGemini):
         if self.planning and (not found or (self.wish.times or told_latest and self.wish.after is not None) and not any(self.wish.accepts_time(minutes(slot)) for slot in found)) and (latest := self._never_that_late()):
             self.not_spoken = text
             return self._say_offer(*latest)
-        if found and self.planning and (better := self._family_doctor_first(found) or self._another_time(found) or self._chosen_doctor(text, found)
+        if found and self.planning and (better := self._family_doctor_first(found, text) or self._another_time(found) or self._chosen_doctor(text, found)
                                             or self._against_preferences(" ".join(kept), found)):
             self.not_spoken = text
             return self._say_offer(*better)
@@ -949,7 +972,8 @@ class PhoneGemini(MiraGemini):
         text = " ".join(kept)
         if not found and not self.talk_doctor and ASKS_WHEN.search(text) and len(named := self._named_doctors(text)) == 1:
             self.talk_doctor = next(iter(named))  # "Dr Tara Sen can see you. When would you like to come?"
-        self.sympathised |= bool(re.search(r"\bsorry (?:to hear|you)|\bthat (?:sounds|must be)\b", text, re.I))
+        self.sympathised |= bool(re.search(
+            r"\bsorry (?:to hear|you|about|for)|\bthat (?:sounds|must)\b|\bthat's (?:\w+ )?(?:hard|tough|rough|long|painful|difficult|worrying|tiring)\b|\bworr(?:y|ied|ying)\b", text, re.I))
         self.not_spoken = " ".join(dropped)
         if dropped:
             self._record("reply", "unsupported")
@@ -1006,6 +1030,12 @@ class PhoneGemini(MiraGemini):
             text = re.sub(rf"({re.escape(row['name'])},? (?:is |who is |also )*(?:in|from) (?:our |the )?)({DEPARTMENTS})\b",
                           lambda match, own=row["department"]: match[0] if own.casefold() == match[2].casefold().replace("-", " ")
                           else match[1] + own.casefold(), text, flags=re.I)
+            own = row["department"].casefold()
+            fits = lambda title, own=own: own not in TITLES or TITLES[own].fullmatch(title)
+            text = re.sub(rf"({re.escape(row['name'])}(?:,| is| who is|, who is)) (?:(?:a|an|our|the) )?({TITLE})(?: (?:in|from) (?:our |the )?(?:{DEPARTMENTS}))?\b",
+                          lambda match: match[0] if fits(match[2]) else f"{match[1]} in {own}", text, flags=re.I)
+            text = re.sub(rf"\b(?:a|an|our|the) ({TITLE}),? ({re.escape(row['name'])})\b",
+                          lambda match: match[0] if fits(match[1]) else match[2], text, flags=re.I)
         if len(words := clean_reply(text).split()) >= 5 and sum(word in ENGLISH for word in words) * 10 < len(words):
             self._record("reply", "not_english")
             text = self._next_question()
@@ -1545,7 +1575,7 @@ class PhoneGemini(MiraGemini):
         return bool(COMMON_ILLNESS.search(text) and not SPECIALIST.search(text) and not self.rescheduling and not self.state.appointments
                     and not self._named_doctors(text))
 
-    def _family_doctor_first(self, found: list[dict]) -> tuple[dict, str] | None:
+    def _family_doctor_first(self, found: list[dict], reply: str = "") -> tuple[dict, str] | None:
         """On 24 December 2026 a caller with fever, headache and a cold was sent to neurology."""
         departments = {row["id"]: row.get("department") for row in self.schedule[0]}
         if any(departments.get(slot["doctor_id"]) in {"General Medicine", "Paediatrics"} for slot in found) or not self._needs_family_doctor():
@@ -1554,11 +1584,21 @@ class PhoneGemini(MiraGemini):
         first = found[0]["starts_at"][:10]
         free = [slot for slot in self.calendar if departments.get(slot["doctor_id"]) == "General Medicine" and self._fits(slot, wish)
                 and (wish.days or slot["starts_at"][:10] >= first)]
+        impossible = not free and wish.names_time  # "Tomorrow at 11 PM": the right doctor still comes first, at a time that exists.
+        if impossible:
+            free = [slot for slot in self.calendar if departments.get(slot["doctor_id"]) == "General Medicine" and not self._refused(slot)
+                    and wish.accepts_day(date.fromisoformat(slot["starts_at"][:10])) and (wish.days or slot["starts_at"][:10] >= first)]
         if not free:
             return None
         slots = [slot for slot in free if (slot["doctor_id"], slot["starts_at"][:10]) == (free[0]["doctor_id"], free[0]["starts_at"][:10])][:2]
-        sorry = "" if self.sympathised else "Sorry to hear that. "
+        own = re.split(r"(?<=[.!])(?<!\bDr\.)\s+(?=[A-Z0-9])", reply)[0] if reply else ""
+        if not own or len(own.split()) > 12 or not own.endswith((".", "!")) or re.search(r"\d", own) or DOCTOR_NAME.search(own) or (
+                self._unsupported(own) or UNAVAILABLE.search(own) or any((row["department"] or "").casefold() in own.casefold() for row in self.schedule[0])):
+            own = ""
+        sorry = f"{own} " if own else "" if self.sympathised else "Sorry to hear that. "  # Her own kind words, if she had some.
         self.sympathised = True
+        if impossible:
+            sorry += f"{clock_time(f'{wish.times[0] // 60}:{wish.times[0] % 60:02d}') if len(wish.times) == 1 else 'That time'} isn't possible, but "
         return {"slots": slots}, (f"{sorry}{slots[0]['doctor']} in General Medicine can see you {spoken_slots(slots, self.repo.clock(), doctors=False)}. "
                                   f"{'Which one suits you?' if len(slots) > 1 else 'Would that suit you?'}")
 
@@ -1786,6 +1826,13 @@ class PhoneGemini(MiraGemini):
         """Safety and identity rules. The model is told what they said, so that it never loses the thread."""
         text = plain_introduction(text)
         self.greet_now = None
+        self.danger_signs = None
+        if self.headache_check and (answer := clean_reply(text)) and not UNHEARD.fullmatch(answer):
+            self.headache_check = False
+            if HAPPENING_NOW.search(answer) or HEADACHE_SIGN.search(answer):
+                return self._handoff("emergency")
+            self.danger_signs = "none" if NO_SIGNS.search(answer) else "unanswered"
+            text = self._after_danger_signs(text)
         if self.asked_who and len(text.split()) <= 3 and not INTRODUCTION.search(text) and (name := patient_name(text)):
             text = f"This is {name}."  # The answer to "Who is calling, please?"
         if (question := self.name_check) and trusted:
@@ -1838,8 +1885,18 @@ class PhoneGemini(MiraGemini):
             self._remember_phone_turn(said or "(gave their name)", reply)
         return turn
 
+    def _after_danger_signs(self, text: str) -> str:
+        """The "no" to the question about danger signs is no answer to an offered time or doctor."""
+        if self.danger_signs != "none":
+            return text
+        rest = re.sub(r"^(?:[\s,.]*\b(?:oh|okay|ok|um|uh|so|well|no|nope|nahi|nothing|none|not at all)\b)+[\s,.]*", "", text, flags=re.I)
+        words = clean_reply(rest)
+        about_it = HEADACHE_SIGN.pattern.search(words) or NO_SIGNS.search(words) or len(words.split()) <= 2 and not re.search(r"\d", rest)
+        return "Just the headache." if about_it else rest  # "No, can I get 9:30?" goes on with the 9:30.
+
     def _finish_reply(self, turn: MiraTurn) -> None:
         """ "Anything else?" once after each booking is polite. After every answer it is a machine."""
+        self.said_readback = turn.pending["readback"] if turn.pending else None
         if turn.intent in KEEPS_THREAD:
             return
         if turn.result:
@@ -1928,6 +1985,8 @@ class PhoneGemini(MiraGemini):
             return slot_id, None
         decision = decide(text)
         current = self._offer_waits()
+        if current and self._chose_by_name(text, slot_id):
+            return slot_id, None
         if current and (answer := self._about_the_offer(decision, slot_id)):
             return slot_id, answer
         if held := self._held_back(decision):
@@ -1958,6 +2017,14 @@ class PhoneGemini(MiraGemini):
         if reply == self.last_reply or reply in self.heard_replies:  # A yes or no is easier than the same question again.
             return self._which_one(found[:1], slot_id)
         return self._which_one(found, slot_id, reply)
+
+    def _chose_by_name(self, text: str, slot_id: str) -> bool:
+        """ "Doctor Dev Malhotra. Right?" after two doctors. The name is an answer, also when they spoke before Mira had finished."""
+        named = self._named_doctors(text)
+        among = {slot["doctor_id"] for slot in self.offer.slots}
+        mine = [slot["id"] for slot in self.offer.slots if slot["doctor_id"] in named]
+        return (len(named) == 1 and len(among) > 1 and mine == [slot_id] and not self._changed_the_offer(self.offer) and not self.wish.names_time
+                and not decide(RIGHT.sub(" ", text)).prepares_nothing and not NEGATION.search(clean_reply(RIGHT.sub(" ", text))))
 
     def _which_one(self, found: list[dict], slot_id: str, reply: str = "") -> tuple[str, tuple[dict, str]]:
         """Ask before anything is prepared."""
@@ -2110,6 +2177,13 @@ class PhoneGemini(MiraGemini):
             self.bleeding_check = True
             self._remember_phone_turn(without_introduction(text), BLEEDING_CHECK)
             return MiraTurn(BLEEDING_CHECK, "emergency_check")
+        headache = SEVERE_HEADACHE.search(words) or VOMITING.search(words) and HEADACHE.search(
+            clean_reply(" ".join([*(said for said, _ in self.visit_words), text])))
+        if self.headache_check is None and headache and not EMERGENCY.search(words) and not POSSIBLE_EMERGENCY.search(words) and (
+                not self.snapshot()["pending"]):
+            self.headache_check = self.sympathised = True
+            self._remember_phone_turn(without_introduction(text), HEADACHE_CHECK)
+            return MiraTurn(HEADACHE_CHECK, "emergency_check")
         if self.emergency_check:
             self.emergency_check = False
             if HAPPENING_NOW.search(words):
@@ -2249,6 +2323,8 @@ class PhoneGemini(MiraGemini):
             if introduced and trusted and not pending and not self.for_someone_else and not self.greeted and not self.known:
                 self.greet_now = introduced
             return None
+        if self.danger_signs == "none" and words == "just the headache":
+            return MiraTurn(f"Okay. {self._question()}", "phone_identity")
         if trusted and self.awaiting != "reason" and words in {"no", "stop", "never mind", "cancel that booking", "forget it"}:
             self.action = self.awaiting = None
             self.rescheduling = self.offered_new_booking = False
@@ -2594,6 +2670,11 @@ class PhoneGemini(MiraGemini):
                 and not self.booking_completed and not self.for_someone_else):
             notes.append("This number belongs to a saved patient, who may already have a visit. If they can't come then or ask for another "
                          "time, they mean that visit: call get_patient_appointments with purpose move. Being busy or late alone doesn't move it. Don't say that a visit exists.")
+        if self.danger_signs == "none":
+            notes.append("You asked about danger signs with their headache, and they have none. Now answer what they said before your question.")
+        elif self.danger_signs:
+            notes.append("You asked about danger signs with their severe headache: fainting, confusion, weakness on one side, or trouble seeing or speaking. "
+                         "They haven't clearly answered. Answer them briefly, then ask that once more.")
         if self.minor_bleeding:
             notes.append("They were asked, and said that the bleeding is small and not going on. That is no emergency now, so carry on with the booking. "
                          "If they say that it is worse, or anything else dangerous, it is one.")
@@ -2605,7 +2686,10 @@ class PhoneGemini(MiraGemini):
             notes.append("You asked for the patient's name and are still waiting for it. If they just gave it, call prepare_booking with "
                          "patient_name. Otherwise answer what they said first, then ask for the name again."
                          if self.action[0] == "prepare_booking" and not self.rescheduling else
-                         "You asked for the caller's full name to find their existing visit. Answer what they said, then ask for it again.")
+                         "You asked for the caller's name to find their existing visit"
+                         f"{' and move it' if self.action[0] == 'start_rescheduling' else ' and cancel it' if self.action[0] == 'start_cancellation' else ''}. "
+                         "If they have said their name, now or earlier, call get_patient_appointments with patient_name and that purpose. Don't ask them to "
+                         "spell it or say it again. Only if they haven't, answer what they said, then ask for it.")
         if self.awaiting == "doctor":
             notes.append("You asked for the day and time of their existing visit, or its doctor, and can't see that visit yet. Answer what they "
                          "said, then ask for it again.")
@@ -2683,12 +2767,18 @@ class PhoneGemini(MiraGemini):
             # They know the details already, so ask only for the answer.
             action = {"book": "book it", "reschedule": "move it", "cancel": "cancel it"}.get(pending["operation"], "confirm it")
             turn.reply = f"{NOT_CAUGHT}Shall I {action}, yes or no?"
+        elif (turn.pending and self.barged_in and not self.asked_to_repeat and not self.for_someone_else and pending["operation"] in {"book", "reschedule"}
+              and pending["readback"] == self.said_readback):
+            # They spoke during the long question. The same facts in few words, so that they can hear them to the end. Only then a yes counts.
+            slot = pending["slot"]
+            turn.reply = (f"That's {slot['doctor']}, {spoken_slots([slot], self.repo.clock(), doctors=False)}. "
+                          f"Shall I {'book' if pending['operation'] == 'book' else 'move'} it?")
         return turn
 
     async def respond(self, text: str, **options) -> MiraTurn:
         self.not_spoken = self.feeling = ""
         self.suggested = frozenset()
-        text = plain_introduction(text)
+        text = self._after_danger_signs(plain_introduction(text))
         pending = self.snapshot()["pending"]
         if (pending and pending["readback"] == self.heard_readback and not options.get("uncertain")
                 and (family := YES_AND_FAMILY.match(words := clean_reply(text))) and not NEGATION.search(words)):
@@ -2734,6 +2824,11 @@ class PhoneGemini(MiraGemini):
                 # They refuse the reason, not the visit. The same yes is still waiting.
                 turn = self.repeat(pending)
                 return replace(turn, reply=f"That's completely fine. {turn.reply.removeprefix(NOT_CAUGHT).replace(', yes or no?', '?')}")
+            name = set(clean_reply(pending["slot"]["doctor"]).split()) - {"dr"}
+            if pending["operation"] == "book" and set(words.split()) & name and set(words.split()) <= name | set("dr doctor right correct yes yeah so and with is it that that's ok okay for".split()) and (
+                    not agrees(text, pending, self.repo.clock())):
+                turn = self.repeat(pending)  # "Doctor Dev Malhotra, right?" checks the name. The same yes is still waiting.
+                return replace(turn, reply=f"Yes, {pending['slot']['doctor']}, {spoken_slots([pending['slot']], self.repo.clock(), doctors=False)}. Shall I book it?")
             if DROP.fullmatch(words) and pending["operation"] != "cancel":
                 text = "No"
                 words = "no"
@@ -3002,7 +3097,9 @@ class PhoneGemini(MiraGemini):
             return None
         said = " ".join([self.planned_text or "", *(part.text or "" for turn in self.state.history for content in turn
                                                     if content.role == "user" for part in content.parts or [])])
-        return name if set(phone_name_key(name).split()) <= set(clean_reply(said).split()) else None
+        said = clean_reply(said)
+        spelled = {letters.replace(" ", "") for letters in re.findall(r"\b\w(?: \w\b){2,}", said)}  # "k i s h o r e"
+        return name if set(phone_name_key(name).split()) <= {*said.split(), *spelled} else None
 
     def _visit_note(self, slot: dict | None) -> dict:
         department = self._doctor(slot["doctor_id"]).get("department") if slot else None
@@ -3045,6 +3142,12 @@ class PhoneGemini(MiraGemini):
         if name == "get_patient_appointments":
             self.appointment_date_pending = False
             purpose = (args := dict(args)).pop("purpose", "check")
+            given = self._said_name(args.pop("patient_name", None))
+            if given and (not self.name or self.awaiting == "name"):
+                # The model understood "That's not right. The Kishore, k i s h o r e." On 30 December 2026 it could not pass that on.
+                self.name, self.action, self.awaiting, self.attempts = given, None, None, 0
+                if not self.for_someone_else:
+                    self.contact = given
             if purpose == "check" and self.booked_visit and not any(args.values()):
                 return {"intent": "booked_visit"}, f"Your visit is with {self.booked_visit}. Is there anything else I can help with?"
             if purpose == "move":
@@ -3056,6 +3159,12 @@ class PhoneGemini(MiraGemini):
             return held
         if name in {"initiate_patient_verification", "get_verification_status"}:
             return {"outcome": "unavailable"}, "Hospital reception can help with verification."
+        if (name == "transfer_to_receptionist" and args["reason"] == "emergency" and self.planning and self.headache_check is None and not self.for_someone_else
+                and HEADACHE.search(clean_reply(" ".join([*(said for said, _ in self.visit_words), self.planned_text or ""])))
+                and not any(rule.search(clean_reply(self.planned_text or "")) for rule in (EMERGENCY, POSSIBLE_EMERGENCY, HEADACHE_SIGN))):
+            # "Headache for two days, and now vomiting" ended the call at once. Say 112 and ask, before anyone is sent away.
+            self.headache_check = self.sympathised = True
+            return {"outcome": "asked_danger_signs", "intent": "emergency_check", "spoken": HEADACHE_CHECK}, HEADACHE_CHECK
         if name == "transfer_to_receptionist":
             result = self._handoff(args["reason"])
             return {"outcome": "requested", "intent": result.intent}, result.reply
@@ -3162,6 +3271,11 @@ class PhoneGemini(MiraGemini):
             if not self.snapshot()["verified_patient"]:
                 claimed = self.name or (self.known if self.known and " " not in phone_name_key(self.known) else None)
                 if not claimed:
+                    if self.planning and self.awaiting == "name":  # Still no name, so never the same question again and again.
+                        self.attempts += 1
+                        if self.attempts >= 3:
+                            turn = self._visit_stays_closed()
+                            return {"intent": turn.intent}, turn.reply.replace("the day and time, or the doctor's name", "a name")
                     return self._wait_for(name, args, "name")
                 if self.repo.needs_doctor(self.owner, self.session_id, claimed, greeted=bool(self.known)):
                     if self.doctor_attempts >= 2 or (not self._knows_visit_time() and self.doctor_attempts >= 2):
