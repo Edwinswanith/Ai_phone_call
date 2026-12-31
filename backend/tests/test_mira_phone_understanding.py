@@ -279,9 +279,10 @@ def test_yes_over_the_booking_question_does_not_book(phone):  # noqa: F811
     async def scenario(caller):
         caller.engine.name = "Anita Rao"
         await caller.say("Ten o'clock please")
-        question = caller.replies()[-1]
-        await caller.say("Yes")
-        assert caller.replies()[-1] == question and not docs.rows_by_name["appointments"]
+        assert "10:00 AM" in caller.replies()[-1]
+        await caller.say("Yes")  # The question comes again, in fewer words, so that they can hear it to its end.
+        again = caller.replies()[-1]
+        assert again.startswith("That's Dr") and "10:00 AM" in again and again.endswith("Shall I book it?") and not docs.rows_by_name["appointments"]
 
     run(repo, docs, lambda caller: with_slots(caller, scenario), FIND, ("prepare_booking", {"slot_id": TEN}))
 

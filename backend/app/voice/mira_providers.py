@@ -31,6 +31,14 @@ GEMINI_REQUESTS = 20
 TTS_CHARACTERS = 6000
 FLASH_RATES = {"gemini-3-flash-preview": (.50, 3), "gemini-3.5-flash-lite": (.30, 2.50),
                "gemini-2.5-flash": (.30, 2.50)}
+# US dollars for a million text tokens and audio tokens: in 2026, and from 1 January 2027.
+SPEECH_RATES = {"gemini-3.1-flash-tts-preview": ((1, 20), (1, 20)), "gemini-3.8-flash-tts": ((.50, 9), (1, 18)),
+                "gemini-3.8-flash-lite-tts": ((.50, 6), (1, 12))}
+
+
+def speech_rates(model: str, year: int | None = None) -> tuple[float, float]:
+    return SPEECH_RATES[model][(year or datetime.now(KOLKATA).year) > 2026]
+
 
 
 class ProviderSelection(BaseModel):
@@ -68,6 +76,10 @@ class ProviderUsage:
     output_tokens: int = 0
     tts_characters: int = 0
     unmetered_requests: int = 0
+    gemini_tts_characters: int = 0  # Part of tts_characters. Google charges for tokens, not for these.
+    speech_prompt_tokens: int = 0
+    speech_audio_tokens: int = 0
+    speech_model: str = "gemini-3.1-flash-tts-preview"
 
     def public(self, model: str) -> dict:
         seconds = self.stt_bytes / 8000
@@ -76,10 +88,13 @@ class ProviderUsage:
             rates = (.75, 3.75) if datetime.now(KOLKATA).year <= 2026 else (1.50, 7.50)
         partial = bool(self.unmetered_requests or (self.gemini_requests and not rates))
         llm = (self.prompt_tokens * rates[0] + self.output_tokens * rates[1]) / 1_000_000 if rates else 0
+        text_rate, audio_rate = speech_rates(self.speech_model)
+        speech = (self.speech_prompt_tokens * text_rate + self.speech_audio_tokens * audio_rate) / 1_000_000
+        speech += (self.tts_characters - self.gemini_tts_characters) * .045 / 1000
         return {"audio_seconds": round(seconds, 2), "gemini_requests": self.gemini_requests,
                 "prompt_tokens": self.prompt_tokens, "output_tokens": self.output_tokens,
                 "tts_characters": self.tts_characters, "estimate_partial": partial,
-                "estimated_usd": round(seconds * .29 / 3600 + llm + self.tts_characters * .045 / 1000, 6)}
+                "estimated_usd": round(seconds * .29 / 3600 + llm + speech, 6)}
 
 
 @dataclass(frozen=True)

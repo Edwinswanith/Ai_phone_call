@@ -14,9 +14,6 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  build: {
-    rolldownOptions: { input: ['index.html', 'hospital.html'] },
-  },
   server: {
     port,
     strictPort: true,
