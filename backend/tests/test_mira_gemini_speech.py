@@ -6,6 +6,7 @@ The real Google SDK builds each request. Its transport or its audio is scripted,
 import asyncio
 import base64
 from contextlib import aclosing
+from contextlib import suppress
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +23,7 @@ from test_mira_expressive import Usual
 from test_mira_prompt_audit import field, intercept, no_network, reply  # noqa: F401
 
 PCM = b"\x10\x18" * 4800  # 200 ms at 24 kHz.
+START = PCM * 6  # Enough to know the voice, so it is played at once.
 MIME = "audio/L16;codec=pcm;rate=24000"
 LINE = "How long has it been hurting?"
 MANNER = ("Natural Indian English with a subtle Chennai accent, warm and conversational, "
@@ -193,7 +195,7 @@ def test_a_long_silence_before_the_first_word_is_cut_but_its_soft_start_is_kept(
 def test_audio_is_passed_on_before_the_rest_exists():
     async def check():
         gate = asyncio.Event()
-        speech, *_ = scripted(event(PCM), gate, event(PCM, finish="STOP"))
+        speech, *_ = scripted(event(START), gate, event(PCM, finish="STOP"))
         output = speech.stream(LINE)
         assert await asyncio.wait_for(anext(output), 1)
         gate.set()
@@ -216,8 +218,10 @@ def test_a_failure_before_any_sound_gives_priya_the_clean_words(bad, caplog):
     speech.feeling = "gentle concern"
     assert asyncio.run(listen(speech, "[gentle concern] Is tomorrow good?")) == b"usual"
     assert asyncio.run(listen(speech, "And your name?")) == b"usual"
-    assert speech.usual.said == ["Is tomorrow good?", "And your name?"]
-    assert speech.failed and len(calls) == 1 and closed == [True]  # A dead voice is asked once in a call.
+    assert asyncio.run(listen(speech, "Thank you.")) == b"usual"
+    assert speech.usual.said == ["Is tomorrow good?", "And your name?", "Thank you."]
+    tries = 1 if getattr(bad, "code", None) == 404 else 2  # A refused request is refused again. Anything else gets one more chance.
+    assert speech.failed and len(calls) == tries and closed == [True] * tries
     assert "secret patient text" not in caplog.text and speech.usage.public("gemini-3.5-flash")["estimate_partial"]
 
 
@@ -235,6 +239,7 @@ def test_silence_and_empty_packets_do_not_extend_the_first_sound_deadline():
     async def check():
         speech, _, closed = scripted(types.GenerateContentResponse(), event(bytes(12000)), asyncio.Event(),
                                      mira_gemini_tts_first_audio_seconds=.5)
+        speech.greeted = True
         start = asyncio.get_running_loop().time()
         assert await listen(speech) == b"usual"
         assert .4 < asyncio.get_running_loop().time() - start < 1.5
@@ -247,7 +252,7 @@ def test_silence_and_empty_packets_do_not_extend_the_first_sound_deadline():
     [], [event(finish="MAX_TOKENS")], [event(finish="OTHER")], [event(PCM[:1], finish="STOP")], [TimeoutError()],
 ])
 def test_a_failure_after_sound_never_restarts_the_sentence(tail):
-    speech, calls, closed = scripted(event(PCM), *tail)
+    speech, calls, closed = scripted(event(START), *tail)
 
     async def check():
         output = speech.stream("Shall I book it?")
@@ -256,16 +261,72 @@ def test_a_failure_after_sound_never_restarts_the_sentence(tail):
             async for _ in output:
                 pass
         assert not speech.usual.said
-        assert await listen(speech, "Next turn.") == b"usual"
+        with suppress(MiraProviderError):  # The next reply tries again, and this script breaks off again.
+            await listen(speech, "Next turn.")
+        assert await listen(speech, "The turn after that.") == b"usual"
 
     asyncio.run(check())
-    assert len(calls) == 1 and closed == [True]
+    assert len(calls) == 2 and closed == [True, True] and speech.usual.said == ["The turn after that."]
+
+
+def test_one_slow_start_costs_one_reply_and_not_the_whole_call(monkeypatch):
+    """The call of 30 December 2026, 18:30: only the greeting was slow, but Priya spoke until the end."""
+    monkeypatch.setattr("app.voice.mira_gemini_speech.GREETING_SECONDS", .5)
+
+    async def check():
+        speech, calls, _ = scripted(event(PCM, finish="STOP"), mira_gemini_tts_first_audio_seconds=.5)
+        quick = speech.models.generate_content_stream
+
+        async def slow(**_kwargs):
+            await asyncio.sleep(5)
+
+        speech.models = SimpleNamespace(generate_content_stream=slow)
+        assert await listen(speech, "Hello.") == b"usual"
+        speech.models = SimpleNamespace(generate_content_stream=quick)
+        assert await listen(speech) == resampled() and await listen(speech, "Thank you.") == resampled()
+        assert speech.usual.said == ["Hello."] and len(calls) == 2 and speech.failed  # The record still shows it.
+
+    asyncio.run(check())
+
+
+def test_only_the_greeting_may_take_longer_to_start(monkeypatch):
+    monkeypatch.setattr("app.voice.mira_gemini_speech.GREETING_SECONDS", 1.5)
+
+    async def check():
+        speech, *_ = scripted(event(PCM, finish="STOP"), mira_gemini_tts_first_audio_seconds=.5)
+        quick = speech.models.generate_content_stream
+
+        async def late(**kwargs):
+            await asyncio.sleep(.8)
+            return await quick(**kwargs)
+
+        speech.models = SimpleNamespace(generate_content_stream=late)
+        assert await listen(speech, "Hello.") == resampled()
+        assert await listen(speech) == b"usual"
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("problem", [None, errors.ClientError(404, {"error": {"message": "no"}}), ConnectionResetError("no")])
+def test_getting_ready_makes_no_speech_and_never_breaks_a_call(problem, model):
+    speech, calls, _ = scripted(event(PCM, finish="STOP"))
+    asked = []
+
+    async def get(**kwargs):
+        asked.append(kwargs["model"])
+        if problem:
+            raise problem
+
+    speech.models.get = get
+    asyncio.run(speech.prepare())
+    assert asked == [model] and not calls and not speech.failed
+    assert asyncio.run(listen(speech)) == resampled()
 
 
 def test_an_interruption_stops_google_and_leaves_nothing_for_the_next_reply():
     async def check():
         gate = asyncio.Event()
-        speech, calls, closed = scripted(event(PCM), gate, event(finish="STOP"))
+        speech, calls, closed = scripted(event(START), gate, event(finish="STOP"))
         speech.feeling = "amused"
         first = speech.stream("That's quite a chair!")
         assert await anext(first)
@@ -277,7 +338,7 @@ def test_an_interruption_stops_google_and_leaves_nothing_for_the_next_reply():
         assert closed == [True] and not speech.failed and not speech.usual.said
         gate.set()
         speech.feeling = ""
-        assert await listen(speech) == resampled()
+        assert await listen(speech) == resampled(START)
         assert [words_and_tone(call["contents"])[1] for call in calls] == ["amused", "calm and clear"]
         assert closed == [True, True]
 
@@ -287,7 +348,7 @@ def test_an_interruption_stops_google_and_leaves_nothing_for_the_next_reply():
 def test_the_cost_of_an_interrupted_reply_stays_an_estimate():
     async def check(whole):
         used = {"prompt_token_count": 200, "candidates_token_count": 5}
-        speech, *_ = scripted(event(PCM, used=used), event(PCM, finish="STOP", used=used))
+        speech, *_ = scripted(event(START, used=used), event(PCM, finish="STOP", used=used))
         async with aclosing(speech.stream(LINE)) as output:
             async for _ in output:
                 if not whole:

@@ -45,7 +45,7 @@ class Google:
         return self.audio(failure == "after")
 
     async def audio(self, breaks):
-        part = types.Part.from_bytes(data=MIRA_TONE * 4800, mime_type="audio/L16;codec=pcm;rate=24000")
+        part = types.Part.from_bytes(data=MIRA_TONE * (28_800 if breaks or self.go else 4800), mime_type="audio/L16;codec=pcm;rate=24000")
         content = types.Content(role="model", parts=[part])
         try:
             yield types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
@@ -76,7 +76,7 @@ def telephone(recorded, monkeypatch, google):  # noqa: F811
     return call
 
 
-@pytest.mark.parametrize("fails", [{}, {2: "before"}])
+@pytest.mark.parametrize("fails", [{}, {2: "before"}, {2: "before", 3: "before"}])
 def test_a_whole_booking_in_the_new_voice_and_with_priya_taking_over(recorded, monkeypatch, fails, model):  # noqa: F811
     _, _, documents, settings = recorded
     google = Google(fails)
@@ -101,7 +101,9 @@ def test_a_whole_booking_in_the_new_voice_and_with_priya_taking_over(recorded, m
     assert [index for index, tone in enumerate(google.tones) if tone == "gentle concern"] == [1]
     assert [stage for stage in conversation["trace"] if "voice_first_sound_ms" in stage]
     if fails:
-        assert len(google.prompts) == 2 and call.voice == "flux-priya-en" and call.spoken == spoken[1:]
+        once = len(fails) == 1  # After one failure Callirrhoe comes back. After the second, Priya stays.
+        assert google.said == (spoken if once else spoken[:3]) and call.voice == "flux-priya-en"
+        assert call.spoken == (spoken[1:2] if once else spoken[1:])
         assert summary["errors"] == ["voice_fallback"]
     else:
         assert google.said == spoken and not call.spoken and not summary["errors"]
@@ -196,12 +198,13 @@ def test_a_visit_changes_only_after_its_whole_readback(phone, lines, plans, afte
 def test_an_interruption_stops_the_sound_at_once_and_nothing_late_arrives(phone):  # noqa: F811
     async def work(line, google):
         await tell_mira(line, KNEE)
-        assert line.wire.count("playAudio") == 1 and line.wire.count("checkpoint") == 0  # It plays before the rest exists.
+        begun = line.wire.count("playAudio")
+        assert begun and line.wire.count("checkpoint") == 0  # It plays before the rest exists.
         stream = line.voice.stream_task
         await line.voice.speech_start()
         google.go.set()
         await asyncio.gather(stream, return_exceptions=True)
-        assert line.wire.count("clearAudio") == 1 and line.wire.count("playAudio") == 1 and line.wire.count("checkpoint") == 0
+        assert line.wire.count("clearAudio") == 1 and line.wire.count("playAudio") == begun and line.wire.count("checkpoint") == 0
         assert google.closed == 1 and not line.voice.tts.failed and not line.voice.tts.usual.said
 
     in_the_new_voice(phone, work, TWO, held=True)

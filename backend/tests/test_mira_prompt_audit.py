@@ -259,6 +259,6 @@ def test_sdk_to_expressive_socket_keeps_the_hint_out_of_speech(phone):  # noqa: 
 
     line, bodies, inputs = asyncio.run(call())
     assert len(bodies) == 1
-    assert line.talk.engine.last_reply == "How long has your back been hurting?"
-    assert inputs == ["[Indian accent, normal phone call, gentle concern] How long has your back been hurting?"]
+    assert line.talk.engine.last_reply == "I'm sorry to hear that. How long has your back been hurting?"
+    assert inputs == ["[Indian accent, normal phone call, gentle concern] I'm sorry to hear that. How long has your back been hurting?"]
     assert "gentle" not in line.voice.last_turn.reply and "[" not in line.voice.last_turn.reply

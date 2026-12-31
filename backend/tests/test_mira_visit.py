@@ -131,7 +131,7 @@ def test_a_name_in_a_greeting_does_not_choose_a_doctor(phone):  # noqa: F811
     """ "Hi, Neel Shah. Edwin here." sent a headache to that doctor's department."""
     _, replies = run(phone, tell("Sorry to hear that. Dr Aditi Narang in Neurology can see you tomorrow at 9:00 AM or 9:30 AM. Which works best?",
                                  "D07-20261225-0900", "D07-20261225-0930"), lines=["Hi, Meera Kulkarni. Edwin here. I'm having headaches for the past one week."])
-    assert "Aditi" in replies[0] and "Meera" not in replies[0]
+    assert "Dev Malhotra" in replies[0] and "Meera" not in replies[0]  # The general doctor comes first for a headache.
 
 
 @pytest.mark.parametrize("words", (

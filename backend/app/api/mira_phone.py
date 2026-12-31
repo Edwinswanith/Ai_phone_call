@@ -35,11 +35,11 @@ from app.voice.mira_phone_identity import (
     introduced_name, plain_introduction, spoken_name, spoken_question,
 )
 from app.voice.mira_providers import (
-    LiveGemini, LiveSpeech, MiraFlux, MiraProviderError, NovaStream, ProviderUsage, RecognitionWord, gemini_client, readiness,
+    LiveGemini, LiveSpeech, MiraFlux, MiraProviderError, NovaStream, ProviderUsage, RecognitionResult, RecognitionWord, gemini_client, readiness,
 )
 from app.voice.mira_recording import NOTICE, CallRecorder, LiveCall, refuses_recording, save_call, save_hangup
 from app.voice.mira_relisten import MAX_SECONDS, RATE, SecondHearing
-from app.voice.mira_voice import FRAME_BYTES, MiraVoiceSession, Utterance, VoiceEvent
+from app.voice.mira_voice import FRAME_BYTES, YES_WORDS, MiraVoiceSession, Utterance, VoiceEvent
 from app.voice.webhooks import callback_fields, signature_valid
 
 CALLBACK = "/api/telephony/plivo/mira"
@@ -248,6 +248,15 @@ WORDLESS, SHORTEST_NOISE = 3.0, 5.0  # Seconds. The caller said something, and s
 NOISE_ONLY, JUMBLED, LONGEST_SPEECH = 8.0, 12.0, 20.0  # No words at all, words that nobody could be sure of, and one clear sentence.
 LATE_WORDS = .5  # Seconds that live recognition still gets.
 CLEAR_SPEECH = .8  # Confidence of the whole sentence.
+# On 31 December 2026 "Like, I have a ... pain." lost its last word: recognition sent "pain" four seconds late, when Mira was
+# already speaking. On 30 December a whole question was lost, because it was spoken while she prepared an answer.
+LATE_SURE, LATE_SECONDS, LATE_LENGTH = .6, 30, 40  # Confidence, seconds until the words are too old, and words.
+LATE_QUESTION = 3  # Words. That much is answered without waiting for the caller to speak again.
+UNWRITTEN = .3  # Seconds of sound after the last written word, when the sentence is unfinished.
+# On 31 December 2026 "I have a like, a severe headache" came out as "I have a like, a... Like," for 4.6 seconds of speech.
+LONG_UNWRITTEN, LONG_SPEECH, FEWEST_WORDS = .8, 2.5, 1.7  # The same after any sentence, seconds of speech, and words in each second.
+BETTER = .7  # Confidence of the second listening.
+SMALL_WORDS = YES_WORDS | frozenset("hello hi hey so sorry no not um uh hmm and or but the a an i oh well like please thanks thank you".split())
 NOISY = "Sorry, it's a bit noisy there."
 ANNOUNCED = "Your appointment is confirmed."
 ENDING = {"phone_handoff", "phone_emergency", "transfer_to_receptionist", "provider_recovery"}
@@ -287,6 +296,9 @@ class PhoneVoice(MiraVoiceSession):
     cancelled = 0  # Answers that were being prepared when somebody spoke again.
     wordless = False  # Many seconds of sound without a word from live recognition.
     sound_ended = 0.0  # Where in the audio the last sound ended.
+    late_words: dict[int, tuple[str, float]] | None = None  # Where they began, the words, and how sure recognition was.
+    late_from: int | None = None  # Where the written words of the answered turn ended.
+    late_until: int | None = None  # Where Mira's answer began.
     noise_goes_on = False  # Mira stopped waiting for a pause, and the sound has not paused since.
 
     def listen_twice(self, hearing: SecondHearing) -> None:
@@ -339,6 +351,7 @@ class PhoneVoice(MiraVoiceSession):
     async def _ask_through_noise(self, current: Utterance) -> None:
         self.noise_goes_on = True
         self.input, self.unanswered = None, ""
+        self.late_words = self.late_from = None
         self.audio_floor = max(self.audio_floor, self.timeline.cursor / RATE)
         self.turn_id += 1
         self.noisy += 1
@@ -396,12 +409,69 @@ class PhoneVoice(MiraVoiceSession):
         engine.part_missed = bool(self.unanswered)
         return None
 
+    def _closed(self, current: Utterance, again: bool) -> None:
+        end = current.audio_tail if again else max(current.spans.values(), default=current.audio_onset / RATE)
+        self.late_from, self.late_until = round(end * RATE), None
+
+    def _keep_late(self, result: RecognitionResult, start: int) -> bool:
+        text, spoken = result.text.strip(), clean_reply(result.text)
+        words = spoken.split()
+        if (not result.final or self.late_from is None or start < self.late_from - FRAME_BYTES
+                or self.late_until is not None and start >= self.late_until):
+            return False
+        sure = sum(word.confidence for word in result.words) / len(result.words) if result.words else result.confidence
+        if sure < LATE_SURE or len(words) > LATE_LENGTH or not set(words) - SMALL_WORDS:
+            return False  # A guess, or a "yes" that belongs to a question from before.
+        if set(words) <= {"one", "moment", "please"} or len(words) > 2 and spoken in clean_reply(self.speaking_text()):
+            return False  # Mira's own voice, coming back from a loudspeaker.
+        self.late_words = (self.late_words or {}) | {start: (text, sure)}
+        return True
+
+    def _take_late(self, text: str, pending: dict | None) -> str:
+        if not self.late_words or self.engine.awaiting == "name" and not pending:
+            return ""  # Only the name itself belongs into an answer to "May I have your name?".
+        oldest, late = self.timeline.cursor - LATE_SECONDS * RATE, self.late_words
+        self.late_words = None
+        if pending:
+            return ""  # Words from before a booking question never answer it.
+        missed = " ".join(words for start, (words, _) in sorted(late.items()) if start >= oldest)
+        return "" if f" {clean_reply(missed)} " in f" {clean_reply(f'{self.unanswered} {text}')} " else missed
+
+    async def _answer_late(self) -> None:
+        """The caller asked something while Mira prepared an answer, and now waits for her."""
+        early, self.early = self.early, []
+        for result in early:
+            if not self._keep_late(result, round(result.start * RATE)):
+                self.early.append(result)
+        clear = [words for words, sure in (self.late_words or {}).values() if sure >= CLEAR_SPEECH]
+        short = len(" ".join(clear).split()) < LATE_QUESTION and not EMERGENCY.search(clean_reply(" ".join(clear)))
+        if (short or self.input or self.playback or self.audio_speech or self.noise_goes_on
+                or self.said_goodbye or self.engine.awaiting == "name" or self.engine.snapshot()["pending"]
+                or self.pending_task and not self.pending_task.done()):
+            return
+        self._stop_waiting()
+        now = self.timeline.cursor
+        self.capture_id += 1
+        self.input = Utterance(self.capture_id, audio_start=now / RATE, audio_onset=now, confirmation_onset=now, audio_tail=now / RATE,
+                               final_coverage=now / RATE, generation=self.playback_id, block_confirmation=True, ends_at=perf_counter())
+        self._schedule()
+
     async def _hear_better(self, current: Utterance, waiting: bool) -> tuple[str, tuple[RecognitionWord, ...]] | None:
         """Listen again to words that recognition mostly guessed. "11 AM works" came out as "Hello, New Year" with 0.12."""
         words = tuple(word for _, span in sorted(current.words.items()) for word in span)
         times = tuple(clock_time(slot["starts_at"][11:16]).replace(":00", "") for slot in self.engine.state.slots) if (
             "?" in self.engine.last_reply and CLOCK.search(self.engine.last_reply)) else ()
         lowest = min((word.confidence for word in words), default=1)
+        said = " ".join(value[1] for _, value in sorted(current.finals.items())).strip()
+        lasted = current.audio_tail - current.audio_onset / RATE
+        unwritten = current.audio_tail - max(current.spans.values(), default=current.audio_tail)
+        if not waiting and not self.engine.unsure_name and not current.appointment_pending and words and (
+                unwritten >= UNWRITTEN and (UNFINISHED.search(said) or CUT_SHORT.search(said)) or unwritten >= LONG_UNWRITTEN
+                or lasted >= LONG_SPEECH and len(words) / lasted < FEWEST_WORDS):
+            # More was spoken than recognition has written.
+            heard = await self._hear(current.audio_onset, current, names=False, expected=times)
+            if heard and len(heard[1]) > len(words) and sum(word.confidence for word in heard[1]) / len(heard[1]) >= BETTER:
+                return heard
         if waiting or self.engine.unsure_name or current.appointment_pending or len(words) < 2 or lowest >= (LIKELY_NAME if times else GUESSED):
             return None
         text = " ".join(value[1] for _, value in sorted(current.finals.items()))
@@ -496,6 +566,8 @@ class PhoneVoice(MiraVoiceSession):
             self.engine.played(playback.id)
             if playback.pending:
                 self.engine.heard_readback = playback.pending["readback"]
+            elif self.late_words or self.early:
+                await self._answer_late()
 
     async def _waiting_for_caller(self) -> None:
         self._stop_waiting()
@@ -589,6 +661,7 @@ class PhoneVoice(MiraVoiceSession):
 
     async def _speak(self, result: MiraTurn, origin_at: float) -> None:
         self.unanswered_from, self.cancelled, self.wordless = None, 0, False
+        self.late_until = self.timeline.cursor
         if self.said_goodbye and result.intent in {"phone_goodbye", "silence"}:
             await self._end_call()  # "Okay" after the farewell needs no second farewell.
             return
@@ -710,8 +783,8 @@ class PhoneMedia:
                 logger.warning("Mira voice %s: first_sound_ms=%.0f", message["turn_id"], voice_ms)
                 if self.recorder:
                     self.recorder.trace_stage({"turn": message["turn_id"], "voice_first_sound_ms": round(voice_ms)})
-            elif event == "recognition_diagnostic" and message["decision"] == "rejected" and message["phase"] == "final":
-                logger.warning("Mira speech result dropped: %s", message["reason"])
+            elif event == "recognition_diagnostic" and message["decision"] in {"rejected", "kept"} and message["phase"] == "final":
+                logger.warning("Mira speech result %s: %s", "dropped" if message["decision"] == "rejected" else "kept", message["reason"])
                 if self.recorder:
                     self.recorder.trace_stage({key: message[key] for key in ("event", "reason", "text")})
             elif event == "status" and message["status"] == "stt_reconnecting":
@@ -853,6 +926,7 @@ async def media(websocket: WebSocket, identifier: str, settings: Settings = Depe
             speech = LiveSpeech(flux, settings.mira_voice, usage)
             if settings.mira_voice_engine == "gemini":
                 speech = GeminiSpeech(settings, usage, speech, client.models)
+                resources.callback(asyncio.create_task(speech.prepare()).cancel)
             elif settings.mira_voice_engine == "elevenlabs" and settings.elevenlabs_api_key and settings.mira_elevenlabs_voice_id:
                 speech = await resources.enter_async_context(ExpressiveSpeech(settings, usage, speech))
             directory = await run_in_threadpool(call_repo.directory)

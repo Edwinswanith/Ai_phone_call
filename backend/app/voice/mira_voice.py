@@ -391,6 +391,9 @@ class MiraVoiceSession:
         spoken_end = sample(result.words_end if result.words_end is not None else result.end)
         floor = sample(self.audio_floor)
         if self.stt_failed or spoken_end <= floor or (result.text and start < floor):
+            if not self.stt_failed and self._keep_late(result, start):
+                await self._recognition_diagnostic(result, current, "kept", "kept_for_next_turn")
+                return
             await self._recognition_diagnostic(result, current, "rejected",
                                                "provider_failed" if self.stt_failed else "closed_audio_span")
             return
@@ -398,6 +401,8 @@ class MiraVoiceSession:
             if result.text and spoken_end >= self.timeline.cursor - LEAD_FRAMES * FRAME_BYTES:
                 self.early = [*self.early[-7:], result]
                 await self._recognition_diagnostic(result, None, "buffered", "awaiting_local_vad")
+            elif self._keep_late(result, start):
+                await self._recognition_diagnostic(result, None, "kept", "kept_for_next_turn")
             else:
                 await self._recognition_diagnostic(result, None, "rejected", "no_matching_utterance")
             return
@@ -419,6 +424,9 @@ class MiraVoiceSession:
             if start < max(bound, floor, edge) and not late_onset:
                 if spoken_end > current.audio_onset and withdraws_proposal(result.text):
                     current.withdrawal_suspected = True
+                if self._keep_late(result, start):
+                    await self._recognition_diagnostic(result, current, "kept", "kept_for_next_turn")
+                    return
                 await self._recognition_diagnostic(result, current, "rejected", "outside_utterance_audio")
                 return
         if self.timeline.cursor and (
@@ -862,6 +870,7 @@ class MiraVoiceSession:
         self.input = None
         if self.stt:
             self.audio_floor = max(self.audio_floor, current.audio_tail, *current.spans.values())
+        self._closed(current, bool(again))
         self.turn_id += 1
         start = perf_counter()
         text = " ".join(value[1] for _, value in sorted(current.finals.items()))[:500]
@@ -886,6 +895,8 @@ class MiraVoiceSession:
         evidence = reason = integrity_reason or confidence_reason
         heard = text
         if self.plan_all_speech:
+            if missed := self._take_late(text, pending):
+                heard = text = f"{missed} {text}".strip()[-500:]
             if not pending:
                 # The caller went on speaking before Mira could answer, so plan both parts together.
                 text = f"{self.unanswered} {text}".strip()[-500:]
@@ -978,6 +989,17 @@ class MiraVoiceSession:
     async def _listen_again(self, current: Utterance) -> tuple[str, tuple[RecognitionWord, ...]] | None:
         """Better words for this audio, or None to keep what live recognition wrote."""
         return None
+
+    def _closed(self, current: Utterance, again: bool) -> None:
+        """Mira stops listening to this turn and prepares her answer. `again` means that all its sound was heard twice."""
+
+    def _keep_late(self, result: RecognitionResult, start: int) -> bool:
+        """Whether these words, which came too late for their own turn, wait for the next one."""
+        return False
+
+    def _take_late(self, text: str, pending: dict | None) -> str:
+        """The words that waited for this turn."""
+        return ""
 
     def _pause(self, text: str) -> float:
         """Extra time for a caller who stopped in the middle of a sentence."""

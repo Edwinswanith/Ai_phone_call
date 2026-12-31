@@ -287,7 +287,7 @@ COUNTS = {"usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 40}
 def test_the_last_chunk_with_only_usage_hides_nothing(phone):  # noqa: F811
     call = talk(phone, known=None)
     call.engine.generate, usage = chunked(GOOD, COUNTS)
-    assert says(call, "My back is hurting.") == ["How long has it been hurting?"]
+    assert says(call, "My back is hurting.") == ["I'm sorry to hear that. How long has it been hurting?"]
     assert usage.prompt_tokens == 900 and usage.output_tokens == 40 and usage.unmetered_requests == 0
     assert {"gemini_first_part_ms", "gemini_function_complete_ms"} <= call.engine.generate.timings.keys()
     generate, _ = chunked(BAD, COUNTS, {"candidates": [{"finishReason": "STOP"}]})
@@ -307,7 +307,7 @@ def test_a_bad_answer_does_not_throw_away_a_good_one_on_its_way(phone):  # noqa:
         return types.GenerateContentResponse(candidates=[types.Candidate(finish_reason="MALFORMED_FUNCTION_CALL")])
 
     call.engine.generate = generate
-    assert says(call, "My back is hurting.") == ["How long has it been hurting?"] and len(asked) == 2
+    assert says(call, "My back is hurting.") == ["I'm sorry to hear that. How long has it been hurting?"] and len(asked) == 2
 
 
 @pytest.mark.parametrize("plan", [("prepare_booking", {"slot_id": 7, "extra": True}), ("confirm_booking", {"slot_id": HALF}), ("delete_everything", {}),
@@ -363,9 +363,10 @@ def feels(text, feeling):
     ("When did it start?", "", "When did it start?", ""), ("When did it start?", "Dr Rao is free at 10", "When did it start?", "")])
 def test_words_and_feeling_stay_apart(phone, raw, feeling, words, felt):  # noqa: F811
     call = talk(phone, feels(raw, feeling), known=None)
-    assert says(call, "My knee is paining a lot.") == [words] and call.engine.feeling == felt
+    spoken = f"I'm sorry to hear that. {words}"
+    assert says(call, "My knee is paining a lot.") == [spoken] and call.engine.feeling == felt
     heard = [part.function_response.response for turn in call.engine.state.history for message in turn for part in message.parts if part.function_response]
-    assert raw == words or heard[-1]["spoken"] == words
+    assert heard[-1]["spoken"] == spoken
 
 
 def test_a_note_beside_another_tool_is_not_spoken(phone):  # noqa: F811

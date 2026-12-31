@@ -38,7 +38,7 @@ from app.voice.mira_expressive import feeling_note, split_notes
 from app.voice.mira_prompt import PHONE_PROMPT
 from app.voice.mira_recording import NOTICE, STOPPED
 from app.voice.mira_topics import relevant
-from app.voice.mira_visit import ASKS_REASON, DRUG, HOW_LONG, NOTE_CONFIG, checked_note, duration, note_request, rule_note, since_a_day, told_reason
+from app.voice.mira_visit import ASKS_REASON, DRUG, HOW_LONG, NOTE_CONFIG, checked_note, concerns, duration, note_request, rule_note, since_a_day, told_reason
 from app.voice.mira_voice import YES_WORDS
 from app.voice.mira_wishes import ANOTHER_TIME, ANY_TIME, Wish, about_visit, nights_for_visit, read_visit_time, read_wish
 
@@ -235,6 +235,25 @@ ACKNOWLEDGMENT = re.compile(
     r"let['’]s (?:check|find a time)|thanks for (?:clarifying|letting me know))[.!]?", re.I,
 )
 ACKNOWLEDGED_TOOLS = {"search_doctors", "get_doctor_details", "get_available_slots"}
+# Only a whole, generic opening can be omitted. Never cut a detail about the patient or a question.
+_HARD = r"(?:hard|tough|rough|painful|uncomfortable|difficult|worrying|tiring|exhausting|miserable|draining|frustrating|unpleasant)"
+CARE_OPENING = re.compile(
+    r"^(?:oh(?: no| dear)?[, ]+)?(?:(?:i'm |i am )?(?:so |very |really )?sorry (?:to hear that|you're feeling unwell)|"
+    rf"(?:that|this) (?:sounds|must be) (?:\w+ )?{_HARD}|(?:oh )?you poor thing|poor you)[.!]\s+", re.I)
+CARE_WORDS = re.compile(
+    rf"\bsorry (?:to hear|you|he|she|they|your)|\bthat must hurt\b|\b(?:sounds?|must be|that's|can be|can make|makes?|feels?) (?:\w+ ){{0,4}}{_HARD}\b"
+    r"|\b(?:understand|can see) (?:why )?(?:you're |you are |your )?(?:worried|scared|concerned|concern|worry)\b", re.I)
+# Heavy sadness never suits a receptionist. A light note stays for the caller's own joke, but never beside words of care.
+HEAVY_DELIVERY = re.compile(r"\b(?:sob\w*|cry\w*|cries|weep\w*|tear(?:s|y|ful\w*)|devastat\w*|heart ?broken|distraught|griev\w*|wail\w*|moan\w*|sad\w*|theatrical\w*|dramatic\w*)\b")
+LIGHT_DELIVERY = re.compile(r"\b(?:laugh\w*|giggl\w*|chuckl\w*|amused|playful\w*|excited\w*|cheer\w*|joy\w*|thrilled|bubbly|sigh\w*|gasp\w*)\b")
+ROUTINE_REASONS = {"Health check-up", "Follow-up visit", "Sugar check", "Blood pressure"}
+WORRIED = re.compile(r"\b(?:i'm|i am|we're|we are) (?:really |very |so )?(?:worried|scared|anxious|concerned)\b")
+# "No relief from my back pain" is no denial, and "since last year" is not over.
+NOT_A_DISCLOSURE = re.compile(
+    r"\b(?:no(?! (?:relief|sleep|improvement|change|better|use|rest|matter)\b)|without|(?:do|does|did)(?:n't| not) have|never had|(?<!since )(?<!from )last year|"
+    r"(?<!not )used to|(?:is|has|was) gone|went away|cured|recovered|better now|fine now)\b")
+# "Do you have a headache specialist?" asks about the hospital. "Do you have time for my headache?" is about the caller.
+ASKS_ABOUT_DOCTORS = re.compile(r"^(?:(?:so|and|okay|hello|hi|please) )*(?:do|can|would|does|is there|are there|which|who)\b(?!.*\b(?:my|i have|i've|i'm|i am|we have)\b)")
 # "I need treatment for my knee" is a booking. Only a request for medical advice goes to a person.
 MEDICAL_ADVICE = re.compile(
     # "My doctor prescribed drops" only tells her something. "Can you prescribe something?" asks.
@@ -251,7 +270,8 @@ MEDICAL_ADVICE = re.compile(
 class FindAppointments(ToolInput):
     department_id: Literal["cardiology", "dermatology", "ent", "general-medicine", "neurology", "ophthalmology",
                            "orthopaedics", "paediatrics"]
-    caller_is_unwell: bool = False
+    caller_is_unwell: bool = Field(default=False, description=(
+        "The caller just described current discomfort or illness in themselves or another patient. False for a routine visit or a timing update."))
     different_doctor: bool = False
     date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     period: Literal["morning", "afternoon", "evening"] | None = None
@@ -273,7 +293,8 @@ class NoDetails(ToolInput):
 class Reply(ToolInput):
     feeling: str = Field(default="", description=(
         "Before you choose the words: how a caring receptionist would sound saying this to this caller right now, in one to three English words of "
-        "your own. A feeling, a way of speaking or a small human sound. Never a laugh at pain or worry. Empty for a plain practical answer. Never spoken, and never written in text."))
+        "your own. For pain or worry, sound warm and steady. No laughs, sighs or dramatic sadness there. "
+        "Empty for a plain practical answer. Never spoken, and never written in text."))
     text: str = Field(min_length=1, max_length=400, description="Only the words the caller hears.")
     offered_slot_ids: list[str] = Field(default_factory=list, max_length=3)
     unrelated: bool = Field(default=False, description="True only if the caller asked about something that is not health, this hospital or a visit.")
@@ -372,6 +393,7 @@ SAYS_IT_SUITS = re.compile(r"\b(?:works?|okay|ok|fine|good|yes|yeah|take|book|su
 ONLY_A_HELLO = re.compile(r"(?:(?:hi|hello|hey|hai|yes|yeah|namaste|mira|madam|ma'am|sir|there|good (?:morning|afternoon|evening)) ?)+")
 OR_NOT = re.compile(r"\bor not\b")  # "Is she good or not" asks, and refuses nobody.
 MISSED = "Sorry, I missed that. Could you say it once more?"
+CLAIMS_NOTE = re.compile(r"\b(?:note|write|pass|let the doctor know|tell the doctor)\b.{0,12}\b(?:that|it|this|down|on)\b|\bnoted\b", re.I)
 RANGE_QUESTION = ("Would that work, or is another time better?", "Would one of those work, or is another time better?")
 OR_ANOTHER_TIME = re.compile(r"Would that work, or (?:is another time better|what time suits you better)\?$")  # A yes still answers it.
 WHICH_SUITS = "Which one suits you?"
@@ -397,15 +419,33 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 DEPARTMENTS = ("cardiology|dermatology|ent|general medicine|general-medicine|neurology|ophthalmology|orthop(?:a)?edics|p(?:a)?ediatrics")
 # What a doctor of each department is called. On 30 December 2026 the model called a general doctor "our child doctor".
 TITLES = {department: re.compile(rf"(?:{who})", re.I) for department, who in {
-    "paediatrics": r"p(?:a)?ediatrician|(?:child(?:ren)?|kid|baby)(?:'?s'?)? (?:doctor|specialist)",
-    "cardiology": r"cardiologist|heart (?:doctor|specialist)", "dermatology": r"dermatologist|skin (?:doctor|specialist)",
-    "ent": r"ent (?:doctor|specialist)|ear,? nose,? and throat (?:doctor|specialist)", "neurology": r"neurologist|(?:brain|nerve|headache) (?:doctor|specialist)",
+    "paediatrics": r"p(?:a)?ediatrician|(?:p(?:a)?ediatrics?|(?:child(?:ren)?|kid|baby)(?:'?s'?)?) (?:doctor|specialist|consultant|physician)",
+    "cardiology": r"cardiologist|(?:heart|cardiac|cardiology) (?:doctor|specialist)", "dermatology": r"dermatologist|(?:skin|dermatology) (?:doctor|specialist)",
+    "ent": r"ent (?:doctor|specialist)|ear,? nose,? and throat (?:doctor|specialist)", "neurology": r"neurologist|(?:brain|nerve|headache|neurology) (?:doctor|specialist)",
     "ophthalmology": r"ophthalmologist|eye (?:doctor|specialist)", "orthopaedics": r"orthop(?:a)?edic (?:doctor|specialist|surgeon)|bone (?:doctor|specialist)",
-    "general medicine": r"general (?:doctor|physician)|family doctor"}.items()}
+    "general medicine": r"general (?:medicine )?(?:doctor|physician|specialist)|family doctor"}.items()}
 TITLE = "|".join(rule.pattern for rule in TITLES.values())
 # Any English reply of some length has a few of these. A reply in Tamil or Hindi has none, and Mira's voice can't speak it.
 ENGLISH = frozenset("a an the i i'm i'll i've you you're your is are was can can't could will would do does don't did have has it it's that that's this to for from "
                     "of on at in with and or but not no yes what when which who how there here please sorry sure okay be me my we our so if".split())
+
+
+def care_context(text: str) -> tuple[set[str], bool]:
+    """Reuse the visit vocabulary for wording only. A denial applies locally, as in 'no fever, but my ear hurts'."""
+    current, routine = set(), False
+    for clause in re.split(r"[.,?!;]|\b(?:and|but)\b", text, flags=re.I):
+        words = re.sub(r"^no (?=(?:my|his|her|it|the|i)\b)", "", clean_reply(clause))  # "No my knee is paining" corrects her.
+        if WORRIED.search(words):
+            current.add("Worry")
+        reported = set(concerns(words))
+        if NOT_A_DISCLOSURE.search(words) or ASKS_ABOUT_DOCTORS.search(words):
+            routine |= bool(reported)
+            continue
+        if re.search(r"\b(?:unwell|not feeling well|feel sick|in pain|not well|discomfort)\b", words):
+            current.add("Discomfort")
+        routine |= bool(reported & ROUTINE_REASONS)
+        current |= reported - ROUTINE_REASONS
+    return current, routine and not current
 
 
 def clock_time(value: str) -> str:
@@ -873,6 +913,9 @@ class PhoneGemini(MiraGemini):
         text = SECOND_GREETING.sub("", text) or text  # She already said hello when she picked up.
         text = self._right_names(self._natural(text))
         self.suggested = frozenset(args["offered_slot_ids"])
+        if self.badly_heard and CLAIMS_NOTE.search(text):
+            self.not_spoken = text  # "no stain also" on 31 December 2026: "I'll note that down for the doctor."
+            return {"intent": "reply", "outcome": "not_understood", "spoken": MISSED}, MISSED
         if args.get("unrelated") and not relevant(asked := clean_reply(self.planned_text or "")) and not (
                 self.wish.names_time or self.wish.days and not SIDE_QUESTION.search(asked) and len(asked.split()) <= 3):
             self.not_spoken = text
@@ -938,6 +981,11 @@ class PhoneGemini(MiraGemini):
         if self._must_ask_when(found):
             self.not_spoken = text
             return self._ask_when(found, plain, text)
+        if (not found and self.planning and not self.talk_doctor and ASKS_WHEN.search(text) and len(named := self._named_doctors(text)) == 1
+                and self._doctor(next(iter(named))).get("department") not in {"General Medicine", "Paediatrics"} and self._needs_family_doctor()
+                and (slot := next((slot for slot in self.calendar if slot["doctor_id"] in named), None))):
+            self.not_spoken = text  # "Dr Aditi Narang in neurology can see you. When would you like to come?" for a plain headache.
+            return self._ask_when([slot], plain, text)
         if (found and self.planning and self.wants_colleague and not self.rescheduling and {slot["doctor_id"] for slot in found} == {self.talk_doctor}
                 and (colleague := self._colleague_times()) and colleague[1] not in self.heard_replies):
             self.not_spoken = text  # They asked for another doctor, and these are the same doctor's times again.
@@ -972,8 +1020,6 @@ class PhoneGemini(MiraGemini):
         text = " ".join(kept)
         if not found and not self.talk_doctor and ASKS_WHEN.search(text) and len(named := self._named_doctors(text)) == 1:
             self.talk_doctor = next(iter(named))  # "Dr Tara Sen can see you. When would you like to come?"
-        self.sympathised |= bool(re.search(
-            r"\bsorry (?:to hear|you|about|for)|\bthat (?:sounds|must)\b|\bthat's (?:\w+ )?(?:hard|tough|rough|long|painful|difficult|worrying|tiring)\b|\bworr(?:y|ied|ying)\b", text, re.I))
         self.not_spoken = " ".join(dropped)
         if dropped:
             self._record("reply", "unsupported")
@@ -1014,6 +1060,53 @@ class PhoneGemini(MiraGemini):
         if len(self.state.slots) == 1 and not self.rescheduling and not self.refused_readback:
             text = BOOK_THAT.sub("Is that time okay?", text)
         return ({"intent": "reply"} if not dropped else {"intent": "reply", "outcome": "unsupported", "spoken": text}), text
+
+    def _with_care(self, text: str, *, unwell: bool = False) -> str:
+        """Keep the model's own acknowledgement. Fill a bare question only for a newly reported concern."""
+        opening, rest = "", text
+        while match := CARE_OPENING.match(rest.replace("’", "'")):  # One kind sentence is enough. "That sounds tiring" fits better than "sorry".
+            if not opening or re.search(r"\b(?:sounds|must be)\b", match[0], re.I):
+                opening = match[0]
+            rest = rest[match.end():]
+        if CARE_WORDS.search(rest.replace("’", "'")):  # Her words about this patient say more than a generic one.
+            self.sympathised = True
+            return rest
+        text = opening + rest
+        bare = (HOW_LONG.fullmatch(text) or ASKS_WHEN.match(text) or ASKS_REASON.match(text)
+                or text.startswith("Dr ") or CLOCK.match(text) and UNAVAILABLE.search(text)
+                or re.match(r"^(?:are you experiencing|do you have|any) (?:any )?other\b", text, re.I))
+        if not (opening or unwell or bare):
+            return text
+
+        said = self.planned_text or ""
+        told, routine = care_context(said)
+        if not unwell and not told - {"Worry"} and not told_reason(self.visit_words):
+            told = set()  # "I'm worried I will be late" is no illness.
+        new = set(told)
+        if self.sympathised:
+            for previous, _ in self.visit_words[:-1]:
+                new -= care_context(previous)[0]
+        if routine:
+            self.feeling = "" if opening else self.feeling
+            return rest
+        if self.sympathised and not new and not self.barged_in:
+            # The same problem again, how long it has lasted, or a time. For anything else, like a loss, her words stay.
+            answers = told or self._asked("how_long") and duration(said, asked=True) or len(said.split()) <= 8 and (self.wish.names_time or self.wish.days)
+            return rest if answers else text
+        if opening and not (new and any(clean_reply(opening) in clean_reply(old) for old in self.heard_replies)):
+            self.sympathised = True
+            return text
+        if not new and not unwell:
+            return text
+        if "Worry" in new:
+            lead = "I can see why you're worried."
+        elif self.sympathised:  # A different concern deserves its own words, even if the model repeats the same apology.
+            repeated = any("sounds uncomfortable" in old.lower() for old in self.heard_replies)
+            lead = "Thanks for telling me." if repeated else "That sounds uncomfortable."
+        else:
+            lead = "I'm sorry you're feeling unwell." if unwell and not self.for_someone_else else "I'm sorry to hear that."
+        self.sympathised = True
+        return f"{lead} {rest}"
 
     # ------------------------------------------------------------ What the caller asked for
 
@@ -1571,9 +1664,12 @@ class PhoneGemini(MiraGemini):
 
     def _needs_family_doctor(self) -> bool:
         """Fever, cold or a cough, with nothing that belongs to a specialist and no doctor chosen by the caller."""
-        text = clean_reply(self.planned_text or "")
+        text = self.planned_text or ""
+        if not self.talk_doctor:  # "Severe headache", a question about danger signs, "No, I want to visit": the headache still counts.
+            text = " ".join([*(said for said, _ in self.visit_words), text])
+        named, text = self._named_doctors(text), clean_reply(text)
         return bool(COMMON_ILLNESS.search(text) and not SPECIALIST.search(text) and not self.rescheduling and not self.state.appointments
-                    and not self._named_doctors(text))
+                    and not named)
 
     def _family_doctor_first(self, found: list[dict], reply: str = "") -> tuple[dict, str] | None:
         """On 24 December 2026 a caller with fever, headache and a cold was sent to neurology."""
@@ -1595,11 +1691,10 @@ class PhoneGemini(MiraGemini):
         if not own or len(own.split()) > 12 or not own.endswith((".", "!")) or re.search(r"\d", own) or DOCTOR_NAME.search(own) or (
                 self._unsupported(own) or UNAVAILABLE.search(own) or any((row["department"] or "").casefold() in own.casefold() for row in self.schedule[0])):
             own = ""
-        sorry = f"{own} " if own else "" if self.sympathised else "Sorry to hear that. "  # Her own kind words, if she had some.
-        self.sympathised = True
+        lead = f"{own} " if own else ""
         if impossible:
-            sorry += f"{clock_time(f'{wish.times[0] // 60}:{wish.times[0] % 60:02d}') if len(wish.times) == 1 else 'That time'} isn't possible, but "
-        return {"slots": slots}, (f"{sorry}{slots[0]['doctor']} in General Medicine can see you {spoken_slots(slots, self.repo.clock(), doctors=False)}. "
+            lead += f"{clock_time(f'{wish.times[0] // 60}:{wish.times[0] % 60:02d}') if len(wish.times) == 1 else 'That time'} isn't possible, but "
+        return {"slots": slots}, (f"{lead}{slots[0]['doctor']} in General Medicine can see you {spoken_slots(slots, self.repo.clock(), doctors=False)}. "
                                   f"{'Which one suits you?' if len(slots) > 1 else 'Would that suit you?'}")
 
     def _must_ask_when(self, slots: list[dict]) -> bool:
@@ -1612,7 +1707,7 @@ class PhoneGemini(MiraGemini):
 
     def _ask_when(self, slots: list[dict], said: list[str] = (), reply: str = "") -> tuple[dict, str]:
         """Name the doctor who suits, then ask when they would like to come. Nothing is offered yet."""
-        self.when_asked, sympathised = True, self.sympathised
+        self.when_asked = True
         if better := self._family_doctor_first(slots) or reply and self._chosen_doctor(reply, slots):
             slots = better[0]["slots"]
         doctor = self._doctor(slots[0]["doctor_id"])
@@ -1620,13 +1715,10 @@ class PhoneGemini(MiraGemini):
         departments = {row["department"].casefold() for row in self.schedule[0]}
         lead = [sentence for sentence in said if "?" not in sentence and self._named_doctors(sentence) <= {doctor["id"]} and not (
             better and any(name in sentence.casefold() for name in departments))]
-        if self.sympathised and not sympathised and not any("sorry" in sentence.casefold() for sentence in lead):
-            lead.insert(0, "Sorry to hear that.")
         if not any(self._named_doctors(sentence) for sentence in lead):
             known = any(doctor["department"].casefold() in sentence.casefold() for sentence in lead)
             lead.append(f"{doctor['name']} can see you." if known else f"{doctor['name']}, in {doctor['department']}, can see you.")
         text = " ".join(lead)
-        self.sympathised |= "sorry" in text.casefold()
         days = self._whole_wish().days
         gap = (min(days) - datetime.fromtimestamp(self.repo.clock(), KOLKATA).date()).days if len(days) == 1 else None
         day = {0: "today", 1: "tomorrow"}.get(gap) or (f"on {min(days):%A}" if gap and gap < 7 else "that day")
@@ -2641,7 +2733,9 @@ class PhoneGemini(MiraGemini):
         unclear = list(dict.fromkeys(word for raw in self.unclear_words for word in clean_reply(raw).split()
                                      if word in said and word not in AGREEING))[:8]
         if unclear:
-            notes.append(f"Recognition was unsure of these words, so they may be wrong: {', '.join(unclear)}.")
+            notes.append(f"Recognition was unsure of these words, so they may be wrong: {', '.join(unclear)}."
+                         + (" If what they said makes no sense, don't guess and don't say that you noted it: say that you didn't catch it, "
+                            "and ask them to say it once more." if self.badly_heard else ""))
         if sounds := likely_doctors(text, [doctor["name"] for doctor in self.schedule[0]]):
             notes.append("By sound, " + "; ".join(f"'{heard}' may be {doctor}" for heard, doctor in sounds) + ". Use it only if it fits.")
         if self.wish.names_time and MIDNIGHT.search(text) and (night := next((clock for minute, clock in nights_for_visit(text).items() if minute in (
@@ -3032,33 +3126,30 @@ class PhoneGemini(MiraGemini):
             self.state.doctors = doctors
             return self._say_offer(*self._asked_instead(choices[0], offered=True) or ({"slots": slots}, self._offer(slots)))
         if self._must_ask_when(slots):
-            return self._ask_when(slots, ["I'm sorry to hear that."] if args["caller_is_unwell"] and not self.sympathised else [])
+            return self._ask_when(slots)
         repeated = {slot["id"] for slot in slots} == {slot["id"] for slot in self.state.slots}
         self.state.doctors, self.state.slots = doctors, slots
         self.state.selected_doctor = self.state.selected_slot = None
-        opening = ""
-        if args["caller_is_unwell"] and not self.sympathised:
-            self.sympathised = True
-            opening = "I'm sorry to hear that. " if self.for_someone_else else "I'm sorry you're feeling unwell. "
+        nobody_free = "Nobody" if args["caller_is_unwell"] else "Sorry, nobody"
         if not slots and open_slots and args["date"]:
-            return {"slots": []}, (f"{opening}Sorry, nobody in {doctors[0]['department']} is free on {date.fromisoformat(args['date']):%A}. "
+            return {"slots": []}, (f"{nobody_free} in {doctors[0]['department']} is free on {date.fromisoformat(args['date']):%A}. "
                                    "Which other day would suit you?")
         if not slots:
-            return {"slots": []}, f"{opening}I couldn't find an open time there. Shall I check another department?"
+            return {"slots": []}, "I couldn't find an open time there. Shall I check another department?"
         if only_these:
             names = list(dict.fromkeys(slot["doctor"] for slot in open_slots))
             missed = (f"{names[0]} is the only doctor free in that department. " if len(names) == 1 else
                       f"The doctors free in that department are {' and '.join(filter(None, [', '.join(names[:-1]), names[-1]]))}. ")
             if repeated:  # The caller has just heard these times.
-                return {"slots": slots}, (f"{opening}{missed}" + ("Would another day suit you better?" if len(names) == 1
+                return {"slots": slots}, (missed + ("Would another day suit you better?" if len(names) == 1
                                           else "Who would you like to see, or would another day be better?"))
         if not wanted:
             days = self.wish.days or self.asked.days
             nobody = len(days) == 1 and not any(slot["doctor_id"] in {row["id"] for row in doctors} and slot["starts_at"][:10] == next(
                 iter(days)).isoformat() for slot in self.calendar)
-            missed += (f"Sorry, nobody in {doctors[0]['department']} is free on {next(iter(days)):%A}. The nearest I have is this. " if nobody
+            missed += (f"{nobody_free} in {doctors[0]['department']} is free on {next(iter(days)):%A}. The nearest I have is this. " if nobody
                        else "I don't have that time, but these are the nearest. ")
-        return {"slots": slots}, (f"{opening}{missed}In {doctors[0]['department']}, I can offer "
+        return {"slots": slots}, (f"{missed}In {doctors[0]['department']}, I can offer "
                                   f"{spoken_slots(slots, self.repo.clock(), doctors=True)}. "
                                   f"{'Which one suits you?' if len(slots) > 1 else 'Shall I book that one?'}")
 
@@ -3312,6 +3403,8 @@ class PhoneGemini(MiraGemini):
             if self.planning and args["department_id"] not in {"general-medicine", "paediatrics"} and self._needs_family_doctor():
                 args = args | {"department_id": "general-medicine"}
             result, reply = self._find_appointments(args)
+            if args["caller_is_unwell"] and result.get("intent", "reply") == "reply" and "proposal" not in result:
+                reply = self._with_care(reply, unwell=True)
             return result | {"spoken": reply}, reply
         if name == "reply":
             self._record(name, "requested")
@@ -3327,6 +3420,13 @@ class PhoneGemini(MiraGemini):
             elif "proposal" not in result:
                 result, reply, hers = self._keep_her_words(self._natural(words), result, reply)
                 self.feeling = (feeling_note(args.get("feeling")) or note) if hers else ""
+            if result.get("intent") == "reply" and "proposal" not in result:
+                spoken = self._with_care(reply)
+                cares = CARE_WORDS.search(spoken.replace("’", "'"))
+                if HEAVY_DELIVERY.search(self.feeling) or cares and LIGHT_DELIVERY.search(self.feeling):
+                    self.feeling = "gentle concern" if cares else ""
+                if spoken != reply:
+                    result, reply = result | {"spoken": spoken}, spoken
             return result, reply
         if name == "ask_clarification" and not (self.asked_reason or self.rescheduling) and (
                 args["subject"] in {"doctor", "specialty"} or (

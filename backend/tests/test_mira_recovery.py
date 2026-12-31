@@ -324,6 +324,7 @@ def test_speaking_during_one_moment_keeps_every_word(phone):  # noqa: F811
             await asyncio.sleep(.01)
         await caller.say("since last week")
         assert seen[-1] == "My knee is paining since last week"
-        assert not caller.trace()[-1]["interrupted_mira"] and caller.replies()[-1] == HELLO[1]["text"]
+        assert not caller.trace()[-1]["interrupted_mira"]
+        assert caller.replies()[-1] == "I'm sorry to hear that. " + HELLO[1]["text"]
 
     run(phone[1], phone[2], scenario)

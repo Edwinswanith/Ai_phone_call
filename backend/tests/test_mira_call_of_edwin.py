@@ -178,7 +178,11 @@ def test_a_real_danger_sign_from_the_model_still_goes_straight_through(phone):  
     ("Dr Dev Malhotra is our child doctor in paediatrics.", "Dr Dev Malhotra is in general medicine."),
     ("Dr Dev Malhotra, our paediatrician, can see her.", "Dr Dev Malhotra, in general medicine, can see her."),
     ("Our children's doctor, Dr Dev Malhotra, can see her.", "Dr Dev Malhotra, can see her."),
+    ("Dr Dev Malhotra is our paediatric specialist in General Medicine.", "Dr Dev Malhotra is in general medicine."),  # The real Gemini, 31 December 2026.
+    ("Dr Dev Malhotra, our pediatric doctor, can see her.", "Dr Dev Malhotra, in general medicine, can see her."),
+    ("Dr Dev Malhotra is a cardiac specialist.", "Dr Dev Malhotra is in general medicine."),
     ("Dr Dev Malhotra is our general doctor.", "Dr Dev Malhotra is our general doctor."),
+    ("Dr Dev Malhotra is our general medicine specialist.", "Dr Dev Malhotra is our general medicine specialist."),
 ])
 def test_no_doctor_gets_a_title_of_another_department(phone, said, spoken):  # noqa: F811
     talk = call(phone, tell(f"Oh, that must be worrying. {said} When would you like to bring her in?"))
@@ -195,3 +199,21 @@ def test_a_headache_with_vomiting_gets_the_question_too(phone):  # noqa: F811
 def test_a_headache_without_vomiting_does_not(phone, words):  # noqa: F811
     talk = call(phone, tell("Oh, that's not nice. Since when?"), tell("Dr Dev Malhotra in general medicine can see you. When would you like to come?"))
     assert says(talk, "I have a headache.", words)[1] != HEADACHE_CHECK
+
+
+# ------------------------------------------------------------ The call of 30 December 2026, 18:30
+
+@pytest.mark.parametrize("slots", [(), (NEURO, NEURO_LATER)])
+@pytest.mark.parametrize("asked", [True, False])
+def test_the_general_doctor_also_comes_first_after_the_danger_question(phone, slots, asked):  # noqa: F811
+    talk = call(phone, tell("Dr Aditi Narang in neurology can see you. When would you like to come?", *slots))
+    talk.engine.when_asked = asked
+    says(talk, "So hi, Meera. So I have a severe headache, like, around past one week.")
+    reply = says(talk, "No. No. Just pain. That's it. But I want to visit your hospital.")[0]
+    assert "Dr Dev Malhotra" in reply and "General Medicine" in reply and "Aditi" not in reply and reply.endswith("?")
+
+
+def test_a_doctor_they_asked_for_before_the_danger_question_stays(phone):  # noqa: F811
+    talk = call(phone, tell("Dr Aditi Narang in neurology can see you. When would you like to come?"))
+    says(talk, "I have a severe headache and I want Dr Aditi Narang")
+    assert "Aditi" in says(talk, "No, just the pain. I want to visit your hospital.")[0]
