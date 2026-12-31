@@ -88,7 +88,7 @@ def test_a_change_is_never_asked_again_as_the_same_booking(phone, words):  # noq
 @pytest.mark.parametrize("words, name", [("My name is Ravi", "Ravi"), ("Myself Ravi", "Ravi"), ("Ravi here", "Ravi"), ("This is Priya", "Priya")])
 def test_a_name_in_the_middle_keeps_the_open_question(phone, words, name):  # noqa: F811
     talk = ready(phone)
-    assert says(talk, "I have a headache", words)[1] == f"Thank you, {name}. What day and time would you like?"
+    assert says(talk, "I have a headache", words)[1] == f"Thank you, {name}. What day and time would you like to come?"
 
 
 def test_myself_ravi_at_the_final_question_changes_the_name(phone):  # noqa: F811

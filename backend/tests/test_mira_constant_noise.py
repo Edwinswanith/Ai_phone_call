@@ -92,7 +92,7 @@ def test_a_sentence_followed_by_noise_is_answered(phone):  # noqa: F811
         await words(line, "I have a knee pain")
         await line.play(4, True)
         await asyncio.sleep(.6)
-        assert spoken(line) == ["Since when do you have it?"] and heard_turns(line)[-1]["heard"] == "I have a knee pain"
+        assert spoken(line) == ["I'm sorry to hear that. Since when do you have it?"] and heard_turns(line)[-1]["heard"] == "I have a knee pain"
 
     on(phone, scenario, tell("Since when do you have it?"))
 
@@ -207,7 +207,7 @@ def test_clear_speech_that_live_recognition_missed_is_listened_to_again(phone): 
         await line.play(1.7, False)
         await line.play(4, True)
         await asyncio.sleep(.6)
-        assert spoken(line) == ["Since when do you have it?"] and len(line.clips) == 1 and len(line.clips[0][0]) > 8 * 8000  # Both parts, up to the limit
+        assert spoken(line) == ["I'm sorry to hear that. Since when do you have it?"] and len(line.clips) == 1 and len(line.clips[0][0]) > 8 * 8000  # Both parts, up to the limit
 
     on(phone, scenario, tell("Since when do you have it?"))
 

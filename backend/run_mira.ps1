@@ -135,7 +135,7 @@ switch ($Command) {
             Remove-Item "$Keep\Tunnel.log" -ErrorAction SilentlyContinue
             Start-Part 'Tunnel'
             $found = { if (Test-Path "$Keep\Tunnel.log") {
-                $script:Address = [regex]::Match((Get-Content "$Keep\Tunnel.log" -Raw), 'https://([a-z0-9-]+\.trycloudflare\.com)').Groups[1].Value }
+                $script:Address = [regex]::Match("$(Get-Content "$Keep\Tunnel.log" -Raw)", 'https://([a-z0-9-]+\.trycloudflare\.com)').Groups[1].Value }
                 [bool]$script:Address }
             if (-not (Wait-Until $found 40)) { throw 'The public link did not open.' }
             @{ address = $script:Address; voice = $Voice } | ConvertTo-Json | Out-File $State -Encoding ascii

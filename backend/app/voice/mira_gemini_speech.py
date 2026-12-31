@@ -1,7 +1,7 @@
 """Mira's Gemini voice: Callirrhoe reads each checked reply with the feeling that the model chose for it.
 
 The call's own Google client carries the request, so there is no second connection and no second model decision.
-If this voice fails before a sound, Mira's usual Deepgram voice reads the same words and stays until the call ends.
+If this voice fails before a sound, Mira's usual Deepgram voice reads the same words. The next reply tries this voice again, once.
 """
 
 import asyncio
@@ -12,6 +12,7 @@ from contextlib import aclosing
 from email.message import Message
 
 import httpx
+import numpy as np
 from aiohttp import ClientError
 from google.genai import errors, types
 from google.genai.models import AsyncModels
@@ -28,6 +29,13 @@ API_VERSION = "v1beta"  # Gemini speech exists only here. The SDK's own default 
 SAMPLE_RATE = 24_000
 LEAD_BYTES = 1600  # Keep 100 ms before the first voiced sound, so that a soft first letter is not cut off.
 NEUTRAL = "calm and clear"
+GREETING_SECONDS = 4.0  # On 30 December 2026 the first sound of a call took over 2.5 seconds, and the whole call was in the other voice.
+TRIES = 2  # Each slow start is a silence for the caller, so the second one is the last.
+# Google speaks each reply on its own. On 31 December 2026 one of them came in a much deeper voice, like another person: 131 Hz, when the
+# 64 other replies in nine calls had 154 Hz or more in their first second. So the start of each reply is checked before the caller hears it.
+LOWEST_PITCH = {"Callirrhoe": 145.0}  # Hz, of the middle value. A voice without a number here is not checked.
+SURE_PITCH = 1.15  # Times the lowest. Such a start is hers, so it is played after QUICK_CHECK.
+QUICK_CHECK, FULL_CHECK = 8000, 16_000  # Bytes: half a second and one second of telephone sound.
 _TAG = re.compile(r"</?[a-z][a-z -]{0,30}/?>", re.I)  # Gemini 3.8 performs <laugh>, so a tag must never arrive inside the words.
 # Gemini 3.8 reads directions aloud if they are in the words, so they go in its style field. Google advises against a permanent accent
 # there and suggests a remixed voice. The user chose to try the plain request first, on 30 December 2026.
@@ -88,31 +96,69 @@ def _pcm(blob: types.Blob) -> bytes:
     return blob.data
 
 
+def voice_pitch(pcm: bytes) -> float | None:
+    """The middle pitch of this telephone sound in Hz, or None when there is too little voice in it."""
+    sound = np.frombuffer(pcm[:len(pcm) & ~1], dtype="<i2").astype(float)
+    if len(sound) < 800:
+        return None
+    frames = np.lib.stride_tricks.sliding_window_view(sound, 400)[::80]  # 50 ms, every 10 ms.
+    frames = frames - frames.mean(axis=1, keepdims=True)
+    frames = frames[np.sqrt((frames ** 2).mean(axis=1)) >= 400]
+    if not len(frames):
+        return None
+    window = np.hanning(400)
+    shape = np.fft.irfft(np.abs(np.fft.rfft(window, 1024)) ** 2)[:100]
+    repeats = np.fft.irfft(np.abs(np.fft.rfft(frames * window, 1024)) ** 2)[:, :100]
+    repeats = repeats / repeats[:, :1] / (shape / shape[0])
+    pitches = []
+    for row in repeats:
+        best = row[20:].max()  # From 400 down to 80 Hz.
+        if best > .55:
+            # The first strong repeat is the pitch. Later ones are its multiples.
+            peak = (row[21:99] > row[20:98]) & (row[21:99] >= row[22:100]) & (row[21:99] > .88 * best)
+            pitches.append(TELEPHONY_SAMPLE_RATE / (21 + int(np.argmax(peak)) if peak.any() else 20 + int(np.argmax(row[20:]))))
+    return float(np.median(pitches)) if len(pitches) >= 15 else None
+
+
 class GeminiSpeech:
-    """One stream and one resampler for each reply. A failed voice stays off for the rest of the call."""
+    """One stream and one resampler for each reply. A slow or broken start gets a second chance at the next reply."""
 
     def __init__(self, settings: Settings, usage: ProviderUsage, usual: LiveSpeech, models: AsyncModels):
         self.settings, self.models, self.usage, self.usual = settings, models, usage, usual
         self.usage.speech_model = settings.mira_gemini_tts_model
         self.timeout, self.first_audio = settings.provider_timeout_seconds, settings.mira_gemini_tts_first_audio_seconds
         self.feeling = ""  # For the reply that is about to be spoken.
-        self.failed = False
+        self.failed = False  # The usual voice has spoken in this call.
+        self.tries = TRIES
+        self.greeted = False
+        self.wrong_voices = 0  # Starts that the caller never heard.
         self.failure = ""  # What went wrong, without the provider's own message.
+
+    async def prepare(self) -> None:
+        """Open the connection while the call is set up. This reads the model's description: no speech, no cost."""
+        try:
+            async with asyncio.timeout(self.timeout):
+                await self.models.get(model=self.settings.mira_gemini_tts_model, config={"http_options": {"api_version": API_VERSION}})
+        except Exception as error:  # Only a head start. The greeting finds out by itself whether the voice works.
+            logger.info("Mira's Gemini voice was not prepared (%s).", type(error).__name__)
 
     async def stream(self, text: str) -> AsyncIterator[bytes]:
         words = spoken_words(text)
         if not words:
             raise MiraProviderError("There is nothing to say.")
-        if not self.failed:
+        if self.tries:
             started = False
             try:
-                async with aclosing(self._perform(render_speech(words))) as audio:
+                async with aclosing(self._in_her_voice(render_speech(words))) as audio:
                     async for chunk in audio:
                         started = True
                         yield chunk
                 return
             except (errors.APIError, httpx.HTTPError, ClientError, OSError, ValueError, MiraProviderError) as error:
-                self.failed = True  # One voice for the rest of the call, not a voice that keeps changing.
+                self.failed = True
+                # A refused request is refused again. Anything else may be over by the next reply.
+                refused = isinstance(error, errors.ClientError) and error.code not in (408, 429)
+                self.tries = 0 if refused else self.tries - 1
                 self.failure = f"{type(error).__name__} {getattr(error, 'code', '')}".strip()
                 # The provider's message can repeat the patient's words, so only its type and code are logged.
                 logger.warning("Mira's Gemini voice failed (%s, sound already playing: %s), so her usual voice takes over.",
@@ -123,6 +169,36 @@ class GeminiSpeech:
             async for chunk in audio:
                 yield chunk
 
+    async def _in_her_voice(self, spoken: str) -> AsyncIterator[bytes]:
+        """The reply, without a start in a wrong voice. Nothing of that start is played, and Google is asked once more."""
+        lowest = LOWEST_PITCH.get(self.settings.mira_gemini_tts_voice)
+        for again in (False, True):
+            held, checked, wrong = b"", lowest is None, False
+            async with aclosing(self._perform(spoken)) as audio:
+                async for chunk in audio:
+                    if checked:
+                        yield chunk
+                        continue
+                    held += chunk
+                    if len(held) - LEAD_BYTES < QUICK_CHECK:
+                        continue
+                    pitch = voice_pitch(held)
+                    if len(held) - LEAD_BYTES < FULL_CHECK and (pitch is None or pitch < lowest * SURE_PITCH):
+                        continue
+                    if wrong := pitch is not None and pitch < lowest and not again:
+                        break
+                    checked = True
+                    yield held
+            if not checked and not wrong:  # A reply shorter than the check.
+                pitch = voice_pitch(held)
+                wrong = pitch is not None and pitch < lowest and not again
+                if not wrong:
+                    yield held
+            if not wrong:
+                return
+            self.wrong_voices += 1
+            logger.warning("Mira's Gemini voice began in another voice (%.0f Hz), so this reply is asked for again.", pitch)
+
     async def _perform(self, spoken: str) -> AsyncIterator[bytes]:
         if self.usage.tts_characters + len(spoken) > TTS_CHARACTERS:
             raise MiraProviderError("The synthesis character limit was reached.")
@@ -130,7 +206,8 @@ class GeminiSpeech:
         self.usage.gemini_tts_characters += len(spoken)
         self.usage.unmetered_requests += 1  # Until Google reports what the request used.
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self.first_audio
+        deadline = loop.time() + (self.first_audio if self.greeted else max(self.first_audio, GREETING_SECONDS))
+        self.greeted = True
         async with asyncio.timeout_at(deadline):
             stream = await self.models.generate_content_stream(**speech_request(self.settings, spoken, self.feeling))
         resampler = StreamResampler(SAMPLE_RATE, TELEPHONY_SAMPLE_RATE)

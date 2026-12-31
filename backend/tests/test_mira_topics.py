@@ -53,7 +53,7 @@ def test_real_needs_are_never_refused(words):
 def test_an_unrelated_question_gets_one_polite_no_and_the_third_ends_the_call(phone):  # noqa: F811
     talk = start(phone, offer(), NEWS, JOKE, NEWS)
     first, *replies = says(talk, "I have knee pain, Wednesday morning", "Who won the cricket match?", "Tell me a joke", "Who is the prime minister?")
-    assert first == OFFER and replies[0] == f"{ONLY} Would that suit you?"
+    assert first == f"I'm sorry to hear that. {OFFER}" and replies[0] == f"{ONLY} Would that suit you?"
     assert "?" not in replies[1] and replies[1] != replies[0]
     assert replies[2].endswith("Goodbye.") and talk.log[-1][2] == "phone_goodbye"
     assert not talk.booked()

@@ -145,7 +145,8 @@ REPAIRS = {
     "malformed_twice": ([("My back hurts.", MALFORMED, {}), ("My back hurts a lot.", MALFORMED, {})], {}, lambda c: {
         "then hands over": c.intents == ["model_retry", "provider_recovery"], "one request each": c.models == [1, 1]}),
     "only_a_note": ([("My knee is paining a lot.", say("[softly]"), {})], {}, lambda c: {"words, not a note": bool(c.last.strip()) and "[" not in c.last, "one request": c.models == [1]}),
-    "note_and_words": ([("My knee is paining a lot.", say("[softly] How long has it been hurting?"), {})], {}, lambda c: {"only the words": c.last == "How long has it been hurting?"}),
+    "note_and_words": ([("My knee is paining a lot.", say("[softly] How long has it been hurting?"), {})], {}, lambda c: {
+        "one acknowledgement, no spoken tag": c.last == "I'm sorry to hear that. How long has it been hurting?"}),
     "wait_after_a_joke": ([COLD, ("For three days.", say(WHEN), {})], {"slow": True}, lambda c: {"answers": "?" in c.last}),
     "expressive_reply": ([COLD], {}, lambda c: {"her own words": "busy office" in c.last}),
     "readback_interrupted": ([*ONE_OFFER, ("Yes", None, {"unheard": True}), ("Yes", None, {"cut": True})], {}, lambda c: {"nothing saved": not c.booked}),

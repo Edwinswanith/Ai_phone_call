@@ -490,7 +490,7 @@ def test_a_plain_answer_gets_no_feeling(phone):  # noqa: F811
         await speak(line, "My back is hurting.")
         await line.voice.stream_task
 
-    assert performed(phone, work, feels("Since when?", ""))[0] == ["[Indian accent, normal phone call] Since when?"]
+    assert performed(phone, work, feels("Since when?", ""))[0] == ["[Indian accent, normal phone call] I'm sorry to hear that. Since when?"]
 
 
 # ------------------------------------------------------------ From the caller to the voice
